@@ -1,0 +1,660 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const make = (tag, text) => {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  return e;
+};
+const write = (id, s) => ($(id).textContent = s);
+const row = (parent, style = "row") => {
+  const e = make("div", "");
+  e.className = style;
+  parent.append(e);
+  return e;
+};
+const button = (parent, text, action, style = "") => {
+  const e = make("button", text);
+  e.className = style;
+  e.onclick = action;
+  parent.append(e);
+  return e;
+};
+const preview = (parent, data) => {
+  let i = new Image();
+  i.src = "data:image/png;base64," + data;
+  i.alt = "Normalized ink";
+  parent.append(i);
+};
+let token = location.hash.slice(1) || sessionStorage.getItem("launch");
+if (token) sessionStorage.setItem("launch", token);
+history.replaceState(null, "", "/");
+let state,
+  info,
+  timer,
+  selection,
+  anchor,
+  scan,
+  edit,
+  raw,
+  current = "compare",
+  generation = 0;
+const canvas = $("source"),
+  ctx = canvas.getContext("2d");
+const pages = {
+  compare: [
+    "01 / WORKBENCH",
+    "Compare signatures",
+    "Start with a single mark. Review the closest profiles and recurring unknowns before saving a link.",
+  ],
+  library: [
+    "02 / MEMORY",
+    "Your collection",
+    "Open a record to inspect its history. You can give an unknown group a name once you verify it.",
+  ],
+  research: [
+    "03 / PUBLIC CONTEXT",
+    "Document research",
+    "Review public clues locally, then choose what to search online.",
+  ],
+  activity: [
+    "04 / CONTROLS",
+    "Learning & activity",
+    "See how confirmed examples affect future suggestions.",
+  ],
+};
+function error(e) {
+  write($("gate").hidden ? "notice" : "gateError", e.message || String(e));
+  if ($("gate").hidden) window.scrollTo(0, 0);
+}
+window.onunhandledrejection = (e) => {
+  e.preventDefault();
+  error(e.reason);
+};
+async function api(action, data = {}) {
+  let r = await fetch("/api/" + action, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-QuillPair": token || "" },
+    body: JSON.stringify(data),
+  });
+  if (r.status === 401) {
+    location.reload();
+    throw Error("Session expired.");
+  }
+  if (!r.ok) {
+    if (r.status === 403)
+      throw Error("Use the private link from the QuillPair terminal.");
+    if (r.status === 413)
+      throw Error("The crop is too large. Select a smaller region.");
+    throw Error((await r.json()).error);
+  }
+  if (!["lock", "info"].includes(action)) {
+    clearTimeout(timer);
+    timer = setTimeout(lock, 600000);
+  }
+  return r.json();
+}
+async function lock() {
+  try {
+    await api("lock");
+  } finally {
+    location.reload();
+  }
+}
+$("lock").onclick = lock;
+async function init() {
+  info = await api("info");
+  write(
+    "gateTitle",
+    info.exists ? "Unlock your vault" : "Create a local vault",
+  );
+  write(
+    "gateHelp",
+    info.exists
+      ? "Enter your passphrase to reopen saved profiles and recurring marks."
+      : "Choose at least 12 characters. Keep the passphrase somewhere safe. It cannot be recovered.",
+  );
+  $("repeatRow").hidden = info.exists;
+  write("unlock", info.exists ? "Unlock workspace →" : "Create workspace →");
+  write("engine", info.engine + " · Local storage");
+  write(
+    "model",
+    info.engine +
+      " · " +
+      (info.engine.includes("CNN")
+        ? "Trained on synthetic strokes."
+        : "Visual features only. No checkpoint loaded."),
+  );
+  write(
+    "ocrStatus",
+    info.ocr
+      ? "Local Tesseract OCR available. Copy only the words you want to share."
+      : "Tesseract unavailable. Type a public clue directly below.",
+  );
+}
+$("login").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!info) return;
+  if (!info.exists && $("pass").value !== $("repeat").value)
+    return error(Error("Passphrases do not match."));
+  $("unlock").disabled = true;
+  try {
+    state = await api("unlock", { password: $("pass").value });
+    $("gate").hidden = true;
+    $("workspace").hidden = false;
+    refresh();
+    page("compare");
+  } finally {
+    $("login").reset();
+    $("unlock").disabled = false;
+  }
+};
+function page(id) {
+  current = id;
+  write("notice", "");
+  ["eyeline", "title", "sub"].forEach((k, i) => write(k, pages[id][i]));
+  document.querySelectorAll(".page").forEach((e) => (e.hidden = e.id !== id));
+  document
+    .querySelectorAll("[data-page]")
+    .forEach((e) => e.classList.toggle("on", e.dataset.page === id));
+  window.scrollTo(0, 0);
+}
+document
+  .querySelectorAll("[data-page]")
+  .forEach((e) => (e.onclick = () => page(e.dataset.page)));
+function invalidate() {
+  $("remoteResults").replaceChildren();
+  write("picked", "Choose a mark in Compare first.");
+  scan = null;
+  $("sample").removeAttribute("src");
+  $("results").hidden = true;
+  $("empty").hidden = false;
+  $("ranks").replaceChildren();
+  write("notice", "");
+}
+function clear() {
+  generation++;
+  raw = null;
+  anchor = selection = null;
+  canvas.width = 1;
+  canvas.height = 1;
+  canvas.hidden = true;
+  $("blank").hidden = false;
+  $("cropActions").hidden = true;
+  $("permission").checked = false;
+  $("doc").value = "";
+  $("file").value = "";
+  invalidate();
+}
+$("clear").onclick = () => {
+  clear();
+  api("discard");
+};
+$("add").onclick = () => {
+  clear();
+  page("compare");
+};
+$("browse").onclick = $("replace").onclick = () => $("file").click();
+function paint() {
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(raw, 0, 0, canvas.width, canvas.height);
+  if (selection) {
+    ctx.strokeStyle = "#118959";
+    ctx.lineWidth = Math.max(2, canvas.width / 260);
+    ctx.strokeRect(...selection);
+  }
+  write(
+    "size",
+    (selection ? selection.slice(2) : [canvas.width, canvas.height]).join(
+      " × ",
+    ),
+  );
+}
+function show(image) {
+  raw = image;
+  canvas.width = raw.width;
+  canvas.height = raw.height;
+  canvas.hidden = false;
+  $("blank").hidden = true;
+  $("cropActions").hidden = false;
+  paint();
+}
+async function load(f) {
+  if (!f) return;
+  clear();
+  const id = generation;
+  if (
+    f.size > 12000000 ||
+    !["image/png", "image/webp", "image/jpeg"].includes(f.type)
+  )
+    throw Error("Choose a PNG, JPEG or WebP under 12 MB.");
+  const bitmap = await createImageBitmap(f);
+  if (id !== generation) {
+    bitmap.close();
+    return;
+  }
+  if (bitmap.width * bitmap.height > 24000000) {
+    bitmap.close();
+    throw Error("Use an image below 24 megapixels.");
+  }
+  const k = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height)),
+    c = document.createElement("canvas");
+  c.width = Math.round(bitmap.width * k);
+  c.height = Math.round(bitmap.height * k);
+  c.getContext("2d").drawImage(bitmap, 0, 0, c.width, c.height);
+  bitmap.close();
+  show(c);
+}
+$("file").onchange = (e) => load(e.target.files[0]);
+$("drop").ondragover = (e) => e.preventDefault();
+$("drop").ondrop = (e) => {
+  e.preventDefault();
+  load(e.dataTransfer.files[0]);
+};
+document.querySelectorAll("[data-demo]").forEach(
+  (b) =>
+    (b.onclick = () => {
+      clear();
+      const key = b.dataset.demo,
+        c = document.createElement("canvas");
+      c.width = 550;
+      c.height = 170;
+      const g = c.getContext("2d");
+      g.strokeStyle = "#123b62";
+      g.lineWidth = 4;
+      g.lineCap = "round";
+      g.lineJoin = "round";
+      let path =
+        key === "c"
+          ? "M52 110Q88 27 119 92T165 69T210 105L236 34L220 126Q274 35 301 93T369 82T485 105 M85 138L449 120"
+          : "M36 105C175 -28 195 13 84 98S76 156 141 88 161 99 155 112Q230 37 198 96T276 44C311 0 228 -7 254 130Q326 6 347 27C360 40 288 120 346 78Q376 51 362 90L413 54Q369 99 502 48M70 137Q222 95 510 109L334 128";
+      if (key === "b") {
+        g.transform(0.97, 0.016, -0.06, 0.95, 16, 6);
+        g.lineWidth = 4.5;
+        path = path.replace("198 96", "185 102").replace("254 130", "249 126");
+      }
+      g.stroke(new Path2D(path));
+      show(c);
+      $("permission").checked = true;
+      $("doc").value = "Synthetic " + b.textContent;
+    }),
+);
+function point(e) {
+  let r = canvas.getBoundingClientRect();
+  return [
+    Math.min(
+      canvas.width,
+      Math.max(0, Math.round(((e.clientX - r.left) * canvas.width) / r.width)),
+    ),
+    Math.min(
+      canvas.height,
+      Math.max(0, Math.round(((e.clientY - r.top) * canvas.height) / r.height)),
+    ),
+  ];
+}
+canvas.onpointerdown = (e) => {
+  generation++;
+  invalidate();
+  canvas.setPointerCapture(e.pointerId);
+  anchor = point(e);
+};
+canvas.onpointermove = (e) => {
+  if (!anchor) return;
+  let [x, y] = point(e),
+    [a, b] = anchor;
+  selection = [
+    Math.min(x, a),
+    Math.min(y, b),
+    Math.abs(x - a),
+    Math.abs(y - b),
+  ];
+  paint();
+};
+canvas.onpointerup = canvas.onpointercancel = () => {
+  anchor = null;
+};
+$("recrop").onclick = () => {
+  generation++;
+  invalidate();
+  selection = null;
+  paint();
+};
+$("permission").onchange = $("doc").oninput = () => {
+  generation++;
+  invalidate();
+};
+function crop() {
+  if (!raw) throw Error("Choose an image first.");
+  const [x, y, w, h] = selection || [0, 0, raw.width, raw.height];
+  if (Math.min(w, h) < 31) throw Error("Select a larger area.");
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  let g = c.getContext("2d");
+  g.fillStyle = "white";
+  g.fillRect(0, 0, w, h);
+  g.drawImage(raw, x, y, w, h, 0, 0, w, h);
+  return c.toDataURL().split(",")[1];
+}
+$("scan").onclick = async () => {
+  invalidate();
+  if (!$("permission").checked)
+    throw Error("Confirm permission to use this sample.");
+  const id = generation;
+  $("scan").disabled = true;
+  write("scan", "Comparing…");
+  try {
+    const result = await api("scan", {
+      permission: true,
+      image: crop(),
+      doc: $("doc").value,
+    });
+    if (id !== generation) return;
+    scan = result;
+    write("picked", "Current crop: " + ($("doc").value || "Untitled"));
+    $("sample").src = "data:image/png;base64," + scan.preview;
+    $("empty").hidden = true;
+    $("results").hidden = false;
+    let same = scan.rows.some((r) => r.duplicate);
+    $("create").hidden = $("unknown").hidden = same;
+    write(
+      "verdict",
+      same
+        ? "Identical normalized pixels already stored. A copy cannot confirm authorship."
+        : scan.rows.length
+          ? "Review only. Scores show shape similarity, not identity or probability."
+          : "First sample. Choose a named record or an unknown group.",
+    );
+    const learned = [...scan.rows]
+      .filter((r) => r.learned !== null)
+      .sort((a, b) => b.learned - a.learned);
+    if (learned.length)
+      $("ranks").append(
+        make(
+          "p",
+          "Adaptive suggestion among trained profiles: " +
+            state.groups.find((g) => g.id === learned[0].id).name,
+        ),
+      );
+    for (const r of scan.rows) {
+      let g = state.groups.find((g) => g.id === r.id),
+        box = row($("ranks"), "entry"),
+        line = row(box, "row spread");
+      line.append(
+        make("b", g.name),
+        make("span", g.id + " · " + r.score.toFixed(3)),
+      );
+      if (g.org || g.place)
+        box.append(make("small", [g.org, g.place].filter(Boolean).join(" · ")));
+      let pair = row(box, "row spread");
+      preview(pair, r.preview);
+      if (!same)
+        button(pair, "Confirm link", async () => {
+          if (
+            confirm(
+              "Independently verified this belongs to " +
+                g.name +
+                "? This will update the group.",
+            )
+          )
+            await mutate("link", {
+              group: g.id,
+              candidate: scan.id,
+              confirmed: true,
+            });
+        });
+      button(pair, "Details", () => {
+        page("library");
+        $("filter").value = g.id;
+        cards();
+      });
+      box.append(
+        make(
+          "small",
+          "Group mean cosine above · closest example " + r.closest.toFixed(3),
+        ),
+      );
+    }
+  } finally {
+    $("scan").disabled = false;
+    write("scan", "Compare signature →");
+  }
+};
+async function mutate(action, extra = {}) {
+  state = await api(action, { ...extra, rev: state.rev });
+  clear();
+  $("filter").value = "";
+  refresh();
+  page(action === "learning" ? "activity" : "library");
+}
+function form(g = null) {
+  edit = g;
+  write("editTitle", g ? "Edit " + g.id : "Create profile");
+  $("profile").reset();
+  $("person").value = g?.kind === "person" ? g.name : "";
+  for (let k of ["org", "role", "place", "notes"]) $(k).value = g?.[k] || "";
+  $("editor").showModal();
+}
+$("create").onclick = () => form();
+$("cancel").onclick = () => $("editor").close();
+$("profile").onsubmit = async (e) => {
+  e.preventDefault();
+  const fields = { name: $("person").value.trim(), confirmed: true };
+  if (!fields.name) return;
+  for (let k of ["org", "role", "place", "notes"]) fields[k] = $(k).value;
+  $("save").disabled = true;
+  try {
+    await mutate(edit ? "edit" : "new", {
+      ...fields,
+      group: edit?.id,
+      candidate: scan?.id,
+    });
+    $("editor").close();
+  } catch (e) {
+    alert(e.message);
+  } finally {
+    $("save").disabled = false;
+  }
+};
+$("unknown").onclick = () =>
+  mutate("new", { candidate: scan.id, confirmed: true });
+function cards() {
+  const graph = $("graph");
+  graph.replaceChildren();
+  const list = $("cards");
+  list.replaceChildren();
+  let q = $("filter").value.trim().toLowerCase();
+  for (let g of [...state.groups].reverse()) {
+    if (![g.id, g.org, g.name, g.place].join(" ").toLowerCase().includes(q))
+      continue;
+    let branch = row(graph, "branch");
+    button(branch, g.name, () => {
+      $("filter").value = g.id;
+      cards();
+    });
+    const docs = row(branch, "tree");
+    for (let s of g.samples) {
+      const node = make("span", s.doc);
+      node.title = new Date(s.date).toLocaleString();
+      docs.append(node);
+    }
+    let box = make("article", "");
+    box.className = "card";
+    list.append(box);
+    let line = row(box, "row spread");
+    line.append(
+      make(
+        "small",
+        g.id + " / " + (g.kind === "person" ? "Profile" : "Unknown"),
+      ),
+      make("small", g.samples.length + " saved"),
+    );
+    box.append(
+      make("h3", g.name),
+      make("p", [g.role, g.org, g.place].filter(Boolean).join(" · ")),
+    );
+    if (g.notes) box.append(make("p", g.notes));
+    let actions = row(box);
+    button(actions, g.kind === "person" ? "Edit" : "Assign identity", () =>
+      form(g),
+    );
+    button(
+      actions,
+      "Delete",
+      () => {
+        if (confirm("Remove " + g.name + " and all its examples?"))
+          mutate("delete", { group: g.id });
+      },
+      "danger",
+    );
+    for (let s of [...g.samples].reverse()) {
+      let line = row(box, "entry row spread");
+      preview(line, s.preview);
+      let label = make("div", s.doc);
+      label.append(make("small", new Date(s.date).toLocaleString()));
+      line.append(label);
+      if (g.samples.length > 1)
+        button(
+          line,
+          "Remove",
+          () => {
+            if (confirm("Remove this link and refit the local ranking?"))
+              mutate("remove", { group: g.id, sample: s.id });
+          },
+          "soft",
+        );
+    }
+  }
+  $("graphBox").hidden = !list.children.length;
+  if (!list.children.length)
+    list.append(make("p", "No matching records. Add a sample from Compare."));
+}
+$("filter").oninput = cards;
+function refresh() {
+  const n = state.groups.filter((g) => g.kind === "person").length;
+  write(
+    "status",
+    n +
+      " profiles · " +
+      (state.groups.length - n) +
+      " unknowns · " +
+      info.engine,
+  );
+  write("count", state.groups.length + " groups");
+  cards();
+  let m = state.learn;
+  write(
+    "toggle",
+    m.enabled ? "Disable adaptive ranking" : "Enable adaptive ranking",
+  );
+  $("learning").replaceChildren(
+    make(
+      "p",
+      "Each confirmed link updates the group average. Unknown groups stay out of supervised learning.",
+    ),
+    make(
+      "p",
+      !m.enabled
+        ? "Adaptive ranking is off."
+        : m.n
+          ? "Leave-one-out check on " +
+            m.n +
+            " examples. Group averages got " +
+            m.baseline +
+            " right. The learned ranking got " +
+            m.correct +
+            " right. " +
+            (m.active
+              ? "Extra suggestion enabled."
+              : "Keeping the group average ranking.")
+          : "Needs two named profiles with at least three distinct samples each. Eligible profiles: " +
+            m.eligible +
+            ".",
+    ),
+    make(
+      "small",
+      "A local ridge classifier refits from up to 12 recent examples per eligible profile. Removing a sample refits it. This internal check does not establish accuracy on new writers.",
+    ),
+  );
+  $("events").replaceChildren();
+  for (let event of state.events) {
+    let e = row($("events"), "entry row spread");
+    e.append(
+      make("b", event.action),
+      make("small", new Date(event.time).toLocaleString()),
+    );
+  }
+}
+$("toggle").onclick = () => mutate("learning");
+$("read").onclick = async () => {
+  let res = await api("ocr", { image: crop() });
+  $("ocr").value = res.text;
+  $("approved").checked = false;
+  page("research");
+};
+$("query").oninput = $("lang").onchange = () => {
+  $("approved").checked = false;
+};
+function query() {
+  let q = $("query").value.trim();
+  if (!$("approved").checked || q.length < 2 || /[@<>]/.test(q))
+    throw Error("Review and approve a public query first.");
+  return q;
+}
+$("web").onclick = () =>
+  window.open(
+    "https://www.google.com/search?q=" + encodeURIComponent(query()),
+    "_blank",
+    "noopener,noreferrer",
+  );
+$("search").onclick = async () => {
+  const q = query();
+  write("notice", "");
+  $("sources").replaceChildren();
+  $("search").disabled = true;
+  try {
+    const d = await api("lookup", {
+      query: q,
+      lang: $("lang").value,
+      approved: true,
+    });
+    $("sources").append(
+      make("p", d.results.length + " articles for “" + q + "”"),
+    );
+    for (let r of d.results) {
+      let link = make("a", r.title + " ↗");
+      link.href = r.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      $("sources").append(link, make("p", r.text));
+    }
+  } finally {
+    $("search").disabled = false;
+  }
+};
+$("url").oninput = () => ($("catalogConsent").checked = false);
+async function runCatalog(remote) {
+  const url = remote ? $("url").value.trim() : "";
+  if (!scan) throw Error("Compare a signature first, then return to Research.");
+  if (remote && (!url || !$("catalogConsent").checked))
+    throw Error("Check the source and confirm permission first.");
+  const target = $("remoteResults"),
+    id = scan.id;
+  target.replaceChildren();
+  let response = await api("catalog", { url, approved: true, candidate: id });
+  if (scan?.id !== id) return;
+  target.append(
+    make(
+      "p",
+      remote ? "Source: " + url : "Source: bundled synthetic references",
+    ),
+  );
+  for (let r of response.results) {
+    let e = row(target, "row entry");
+    preview(e, r.preview);
+    e.append(make("b", r.alias), make("small", "Cosine " + r.score.toFixed(3)));
+  }
+}
+$("demoCatalog").onclick = () => runCatalog(false);
+$("onlineCatalog").onclick = () => runCatalog(true);
+init();

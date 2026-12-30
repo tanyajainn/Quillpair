@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>QuillPair Studio</title>
+    <link rel="stylesheet" href="/static/app.css" />
+    <script defer src="/static/app.js"></script>
+  </head>
+  <body>
+    <section id="gate">
+      <div class="cover">
+        <div class="brand"><i>Q</i> QuillPair</div>
+        <div>
+          <div class="eyebrow">SIGNATURE RESEARCH &nbsp; / &nbsp; 01</div>
+          <h1>Every stroke<br />leaves a trace.</h1>
+          <svg
+            viewBox="0 0 530 165"
+            role="img"
+            aria-label="Decorative flowing pen strokes"
+          >
+            <path
+              d="M8 98C155 -12 181 -12 78 88S34 159 128 85 155 95 148 106Q225 40 193 91T276 44C311 0 228 -7 254 130Q326 6 347 27C360 40 288 120 346 78Q376 51 362 90L413 54Q369 99 502 48M70 137Q222 95 510 109L334 128"
+            />
+          </svg>
+          <p>
+            Compare signatures, follow recurring marks and keep a record of the
+            evidence behind each link.
+          </p>
+        </div>
+        <small>LOCAL WORKSPACE &nbsp; / &nbsp; 0.3</small>
+      </div>
+      <div class="unlock">
+        <form id="login">
+          <div class="eyebrow">ENCRYPTED COLLECTION</div>
+          <h2 id="gateTitle">Open your vault</h2>
+          <p id="gateHelp"></p>
+          <label
+            >Passphrase<input
+              id="pass"
+              type="password"
+              autocomplete="off"
+              required
+              minlength="12"
+              maxlength="512" /></label
+          ><label id="repeatRow"
+            >Repeat passphrase<input
+              id="repeat"
+              type="password"
+              autocomplete="off" /></label
+          ><button id="unlock" class="main wide">Unlock workspace →</button>
+          <p id="gateError" role="alert"></p>
+          <small id="engine"></small>
+        </form>
+      </div>
+    </section>
+    <div id="workspace" hidden>
+      <header>
+        <div class="brand"><i>Q</i> QuillPair</div>
+        <nav>
+          <button data-page="compare">Compare</button
+          ><button data-page="library">Collection</button
+          ><button data-page="research">Research</button
+          ><button data-page="activity">Learning &amp; log</button>
+        </nav>
+        <button id="lock">Lock vault</button>
+      </header>
+      <main>
+        <div class="row spread">
+          <div class="eyebrow" id="eyeline"></div>
+          <small id="status"></small>
+        </div>
+        <h1 id="title"></h1>
+        <p id="sub"></p>
+        <div id="notice" role="alert"></div>
+        <section id="compare" class="grid page">
+          <article>
+            <div class="spread row">
+              <h3>Source image</h3>
+              <button class="soft" id="clear">Reset</button>
+            </div>
+            <div id="drop">
+              <div id="blank">
+                <div class="plus">+</div>
+                <b>Drop a document or signature</b
+                ><small>PNG, JPEG or WebP · up to 12 MB</small
+                ><button class="main" id="browse">Choose file</button>
+              </div>
+              <canvas id="source" hidden></canvas>
+            </div>
+            <input
+              id="file"
+              type="file"
+              hidden
+              accept="image/png,image/jpeg,image/webp"
+            />
+            <div class="row" id="cropActions" hidden>
+              <button id="recrop">Full image</button
+              ><button id="replace">Replace</button><small id="size"></small>
+            </div>
+            <p class="caption" id="hint">
+              Select a single mark by dragging a rectangle on the image.
+            </p>
+            <div class="row">
+              <small>Try a fictional sample</small
+              ><button class="mini" data-demo="a">A1</button
+              ><button class="mini" data-demo="b">A2</button
+              ><button class="mini" data-demo="c">B1</button>
+            </div>
+            <label
+              >Document alias<input
+                id="doc"
+                maxlength="60"
+                placeholder="e.g. Letter 014"
+            /></label>
+            <label class="check"
+              ><input id="permission" type="checkbox" /> I have permission to
+              compare and store this sample.</label
+            >
+            <button class="main wide" id="scan">Compare signature →</button>
+            <button class="wide" id="read">Read selected text locally</button>
+          </article>
+          <article>
+            <div class="row spread">
+              <h3>Comparison</h3>
+              <span class="pill" id="count"></span>
+            </div>
+            <div id="empty">
+              <div class="lines">∿</div>
+              <h2>Ready for a sample</h2>
+              <p>
+                Scan a mark to create a profile or save your first unknown.
+                Future scans show the closest groups side by side.
+              </p>
+            </div>
+            <div id="results" hidden>
+              <div class="preview">
+                <img id="sample" alt="Selected signature" />
+              </div>
+              <div id="verdict"></div>
+              <div class="row">
+                <button class="main" id="create">New profile</button
+                ><button id="unknown">Save unknown</button>
+              </div>
+              <div id="ranks"></div>
+            </div>
+          </article>
+        </section>
+        <section id="library" class="page" hidden>
+          <div class="row spread">
+            <input
+              id="filter"
+              placeholder="Filter by alias, institution or group"
+              aria-label="Filter records"
+            /><button id="add">+ Add sample</button>
+          </div>
+          <details id="graphBox">
+            <summary>View document links</summary>
+            <div id="graph"></div>
+          </details>
+          <div class="grid" id="cards"></div>
+        </section>
+        <section id="research" class="page grid" hidden>
+          <article class="catalog">
+            <h3>External signature collections</h3>
+            <p>
+              Compare the current crop with an authorized reference collection.
+              The app downloads a small catalog from GitHub and compares the
+              marks locally. No image or embedding is sent. Remote labels are
+              unverified.
+            </p>
+            <div class="row">
+              <button id="demoCatalog">Try local demo</button
+              ><small id="picked"></small>
+            </div>
+            <details>
+              <summary>Use an online catalog</summary>
+              <label
+                >Raw GitHub catalog URL<input
+                  id="url"
+                  maxlength="350"
+                  placeholder="https://raw.githubusercontent.com/owner/repo/main/catalog.json"
+              /></label>
+              <label class="check"
+                ><input type="checkbox" id="catalogConsent" /> I trust this
+                source and have permission to compare these references. GitHub
+                will receive my IP and catalog path.</label
+              ><button id="onlineCatalog">Fetch and compare</button>
+            </details>
+            <div id="remoteResults"></div>
+          </article>
+          <article>
+            <h3>Public document clues</h3>
+            <p>
+              Use a university name, organization or place visible on a
+              document. A search result cannot establish who signed it.
+            </p>
+            <label
+              >Local OCR scratchpad<textarea
+                id="ocr"
+                rows="5"
+                placeholder="Select text on the Compare page, then choose Read selected text locally."
+              ></textarea></label
+            ><small id="ocrStatus"></small>
+            <label
+              >Exact text to share<input
+                id="query"
+                maxlength="100"
+                placeholder="e.g. University of Oxford"
+            /></label>
+            <label
+              >Wikipedia language<select id="lang">
+                <option value="en">English</option>
+                <option value="ar">Arabic</option>
+                <option value="fr">French</option>
+                <option value="de">German</option>
+                <option value="hi">Hindi</option>
+                <option value="id">Indonesian</option>
+                <option value="it">Italian</option>
+                <option value="ja">Japanese</option>
+                <option value="pt">Portuguese</option>
+                <option value="es">Spanish</option>
+                <option value="tr">Turkish</option>
+                <option value="zh">Chinese</option>
+              </select></label
+            >
+            <label class="check"
+              ><input id="approved" type="checkbox" /> I reviewed the query. It
+              contains only public context. The chosen search provider will
+              receive it and my IP address.</label
+            >
+            <button class="main wide" id="search">Search Wikipedia ↗</button
+            ><button class="wide" id="web">Open Google results ↗</button>
+          </article>
+          <article>
+            <h3>Sources</h3>
+            <div id="sources">
+              <p>
+                Only the typed query goes online. The image, scratchpad and
+                saved profiles stay local.
+              </p>
+            </div>
+          </article>
+        </section>
+        <section id="activity" class="page grid" hidden>
+          <article>
+            <h3>Adaptive ranking</h3>
+            <div id="learning"></div>
+            <button id="toggle"></button>
+            <hr />
+            <h3>Model</h3>
+            <p id="model"></p>
+            <p>
+              Scores compare visible shapes. A copied mark may score highly.
+              There is no validated identity threshold. Always review the source
+              before linking.
+            </p>
+          </article>
+          <article>
+            <h3>Recent changes</h3>
+            <small>Last 100 vault changes · local time</small>
+            <div id="events"></div>
+          </article>
+        </section>
+        <footer>
+          Research prototype · Local image processing · Human review required ·
+          Locks after 10 minutes without a vault request
+        </footer>
+      </main>
+    </div>
+    <dialog id="editor">
+      <form id="profile">
+        <h2 id="editTitle"></h2>
+        <label
+          >Name or alias<input id="person" maxlength="100" required /></label
+        ><label>Organization<input id="org" maxlength="100" /></label>
+        <div class="row">
+          <label>Role<input id="role" maxlength="100" /></label
+          ><label>Location<input id="place" maxlength="100" /></label>
+        </div>
+        <label
+          >Notes and source references<textarea
+            id="notes"
+            rows="3"
+            maxlength="500"
+          ></textarea></label
+        ><label class="check"
+          ><input type="checkbox" id="confirm" required /> I verified this
+          assignment and have permission to use the saved examples for local
+          matching and learning.</label
+        >
+        <div class="row">
+          <button type="button" id="cancel">Cancel</button
+          ><button class="main" id="save">Save profile</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>
