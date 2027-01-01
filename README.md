@@ -8,6 +8,22 @@ Compare a handwritten mark with permitted examples, check public references and 
 | B · Discovery | Approve a public reference download and compare locally. Catalogs can supply LinkedIn or GitHub links. A signature alone cannot establish an account owner. |
 | C · Memory | Save an unnamed group, log repeated marks and correct earlier links. Only confirmed examples inform local learning. |
 
+## Real signature validation after adaptive cleanup
+
+**The correct writer ranked first on 80.61% of known queries both before and after cleanup.** The filter left all 1,093 scans unchanged. This run shows no difference on this collection. It cannot tell us whether filtering improves recognition on noisy scans.
+
+The [paired evaluation](STUDIO-NOTES.md#raw-validation-after-cleanup) used the private V2 epoch 7 checkpoint and the 4 × 8 spatial representation. It covered 40 of 41 validation writers. One writer had four scans, fewer than the five enrollment references plus one query required. Each trial enrolled 30 writers and treated ten as unknown. Repeated queries share writers and images.
+
+| Outcome | Count per run | Before | After |
+| --- | ---: | ---: | ---: |
+| Correct writer ranked first | 10,749 / 13,335 known | 80.61% | 80.61% |
+| Correct suggestion after review rule | 3,711 / 13,335 known | 27.83% | 27.83% |
+| Wrong suggestion | 62 / 13,335 known | 0.46% | 0.46% |
+| No suggestion | 9,562 / 13,335 known | 71.71% | 71.71% |
+| Unknown accepted | 55 / 5,445 unknown | 1.01% | 1.01% |
+
+These are validation results with a fixed review rule. The final held-out test is separate. The public demo below uses different weights and generated examples.
+
 ## Try the public CNN without a private checkpoint
 
 After the [Windows setup](#windows-setup), run these commands from the project root. Linux and macOS users can run them in a Python environment with the same packages.
@@ -94,10 +110,6 @@ flowchart TD
 
 The four convolution blocks learn local patterns. Each uses batch normalization, ReLU and max pooling. Global pooling and a linear layer produce 128 values. A centered 4 × 8 grid adds 4,096 spatial features. L2 normalization lets us compare vector directions. A high similarity cannot establish identity. The web search sends an approved crop to Google separately. It never sends CNN vectors to Google.
 
-**Adaptive cleanup** · See [the stroke test](STUDIO-NOTES.md#adaptive-cleanup). The original trained weights are unchanged. The historical validation below predates this cleanup change.
-
-**Validation** · With 30 enrolled writers, the correct profile ranked first for 80.61% of known queries. After the stricter review rule, 27.83% received a correct suggestion and 71.71% received none. See [experiment notes](STUDIO-NOTES.md) for the errors, split and limits.
-
 [Studio guide](START-HERE.md) · [Discord companion](connect/README.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
 
 ## Windows setup
@@ -121,4 +133,6 @@ python -B -m quillpair.studio.server --checkpoint "C:\path\to\best_model.pt"
 
 ### Interpreting test counts
 
-An earlier environment reported 75 passing entries out of 78. Two test modules could not load and the training-path test could not run without PyTorch. Each failed module can hide several individual tests. This was partial coverage. With torch absent, discovery now labels those entries as skipped. A broken installed torch still raises an error. The Windows release check requires torch and stops if the import fails. Install CPU torch using the setup above before claiming a complete model check. Local OCR also requires Tesseract.
+Run `python -B -m quillpair.evaluation.verify_release` after installing PyTorch. The [CPU verification workflow](.github/workflows/cnn.yml) runs this check on pushes and pull requests, followed by the public benchmark. Check [GitHub Actions](https://github.com/tanyajainn/Quillpair/actions) for the outcome on your commit.
+
+Plain discovery without PyTorch can show three skipped entries. Two are entire modules covering four public model tests and five spatial tests. The third is the training-path test. **All ten checks must pass** for release verification. Missing PyTorch, missing required tests and unexpected skips fail verification. Only the optional local Tesseract OCR test may skip. The public run tests the bundled synthetic model and temporary checkpoints. It does not require or validate the private checkpoint.

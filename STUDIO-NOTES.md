@@ -18,7 +18,7 @@ These are development results reported from the original local experiments. The 
 2. In the identification experiment, 40 validation writers were divided into four folds across five rotations. Each trial enrolled 30 writers with five references each and withheld ten as unknowns. The highest ranking centroid identified 74.14% of known queries with V2. Hard-negative fine-tuning dropped this to 68.00%, 67.06% and 66.26% over three epochs. We kept the V2 epoch 7 checkpoint.
 3. Adding a centered 4 × 8 feature grid to the global embedding produced 4,224 values. Scaling the normalized grid by 0.5 before final normalization raised known top-1 to 80.61% and open-set ROC-AUC from 0.79459 to 0.82221. The 2 × 2 alternative achieved higher AUC (0.83151) but fewer correct suggestions at the selected risk target.
 
-## Review policy
+## Review policy and earlier calibration
 
 Require cosine similarity of at least 0.936268 and a lead of at least 0.0175 over the runner-up. Studio also checks reference counts. Exact normalized repeats are handled separately.
 
@@ -58,7 +58,9 @@ Ink retention includes damage caused by the injected noise itself. These measure
 
 ## Raw validation after cleanup
 
-The old test masks already passed through thresholding. Running the final held-out command again cannot measure a change to the grayscale input. No post-cleanup real recognition result is claimed in this release.
+The Windows run of the [paired evaluator](quillpair/evaluation/cleanup_validation.py) at commit `7e3b092` used the original grayscale scans. Of 1,093 validation scans, 1,045 followed the thin-stroke branch and 48 the clean branch. Neither pipeline rejected an input. The median filter ran zero times and zero normalized masks changed. Of the original 41 writers, 40 had enough samples for ranking (1,089 scans). This is evidence of preservation on these scans only. See the [full before and after table](README.md#real-signature-validation-after-adaptive-cleanup).
+
+All five metric deltas were 0.00 percentage points. The current run accepted 55 of 5,445 unknown queries (1.01%) both times. The earlier 0.99% calibration estimate above is a separate measurement. Comparing those two percentages would not isolate cleanup. The [stroke experiment](#adaptive-cleanup) measures pixel changes on synthetic noise, a different outcome.
 
 On the original Windows machine keep the trusted source ZIP under Downloads, the imported validation split in QuillPairData/real/mendeley-v1 and the V2 epoch 7 checkpoint in its existing location. Use the original import environment with rarfile and 7-Zip. Run from the repository root.
 

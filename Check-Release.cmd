@@ -10,7 +10,7 @@ if errorlevel 1 (
     echo Release unchecked. Install CPU PyTorch using the README instructions.
     exit /b 1
 )
-"%PY%" -B -m unittest discover -s tests -v
+"%PY%" -B -m quillpair.evaluation.verify_release
 if errorlevel 1 exit /b 1
 "%PY%" -B -m quillpair.evaluation.demo_benchmark
 if errorlevel 1 exit /b 1
