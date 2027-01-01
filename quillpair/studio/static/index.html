@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>QuillPair Studio 2.7</title>
+    <title>QuillPair Studio 2.8</title>
     <link rel="stylesheet" href="/static/app.css" />
     <script defer src="/static/app.js"></script>
   </head>
@@ -28,7 +28,7 @@
             evidence behind each link.
           </p>
         </div>
-        <small>LOCAL WORKSPACE &nbsp; / &nbsp; 2.7</small>
+        <small>LOCAL WORKSPACE &nbsp; / &nbsp; 2.8</small>
       </div>
       <div class="unlock">
         <form id="login">
@@ -143,7 +143,9 @@
                 <button class="main" id="create">New profile</button
                 ><button id="unknown">Save unknown</button>
               </div>
-              <button id="discoverLink" class="wide">Search public references ↗</button>
+              <button id="searchNow" class="main wide">Search public references</button>
+              <small>Compare locally with up to 120 public images. No account or API key.</small>
+              <button id="discoverLink" class="wide">More search options ↗</button>
               <div id="ranks"></div>
             </div>
           </article>
@@ -161,6 +163,21 @@
             <div id="graph"></div>
           </details>
           <div class="grid" id="cards"></div>
+          <article class="catalog">
+            <div class="eyebrow">PART A &nbsp; / &nbsp; LOCAL ONLY</div>
+            <h3>My profile card</h3>
+            <p>Save up to five of your own marks. An exact normalized repeat shows your links here and in Compare. Anyone with this unlocked vault can use the card.</p>
+            <div id="cardFields">
+              <label>LinkedIn slug<input id="myLinkedin" maxlength="100" autocomplete="off" placeholder="The part after /in/" /></label>
+              <label>GitHub username<input id="myGithub" maxlength="39" autocomplete="off" placeholder="Username only" /></label>
+            </div>
+            <div id="cardStatus" role="status"></div>
+            <div class="row">
+              <button id="saveCard" class="main">Save my mark</button>
+              <button id="removeCard" hidden>Delete card</button>
+            </div>
+            <small>Local and encrypted. No account verification or upload. Delete and recreate to change links.</small>
+          </article>
         </section>
         <section id="research" class="page grid" hidden>
           <article class="catalog discover">
@@ -201,19 +218,24 @@
               <button class="soft" id="clearHits">Clear results</button>
             </div>
           </article>
-          <article class="catalog">
-            <h3>My profile card</h3>
-            <p>Save up to five of your own marks. An exact normalized repeat shows your links here and in Compare. Anyone with this unlocked vault can use the card.</p>
-            <div id="cardFields">
-              <label>LinkedIn slug<input id="myLinkedin" maxlength="100" autocomplete="off" placeholder="The part after /in/" /></label>
-              <label>GitHub username<input id="myGithub" maxlength="39" autocomplete="off" placeholder="Username only" /></label>
+          <article class="catalog" id="lensPanel" hidden>
+            <div class="eyebrow">OPTIONAL &nbsp; / &nbsp; EXTERNAL SITE</div>
+            <h3>Look for published copies</h3>
+            <div class="onlinegrid">
+              <div>
+                <img id="lensPreview" alt="Exact black and white PNG to save" />
+                <small>256 × 128 · normalized PNG · no original metadata</small>
+              </div>
+              <div>
+                <p>Use only a public or fictional mark. Check the preview for private details. Saving creates an unencrypted file outside the vault.</p>
+                <label class="check"><input type="checkbox" id="lensOK" autocomplete="off"/> I have permission to share this preview externally.</label>
+                <div class="row">
+                  <button id="savePreview" disabled>Save preview</button>
+                  <button id="openLens" disabled>Open Google Images ↗</button>
+                </div>
+                <small>Choose the camera icon and upload the saved PNG yourself. Google receives the image if you upload it. Check any matching pages there. Remove the local copy when finished.</small>
+              </div>
             </div>
-            <div id="cardStatus" role="status"></div>
-            <div class="row">
-              <button id="saveCard" class="main">Save my mark</button>
-              <button id="removeCard" hidden>Delete card</button>
-            </div>
-            <small>Local and encrypted. No account verification or upload. Delete and recreate to change links.</small>
           </article>
           <article class="catalog">
             <h3>Authorized catalogs</h3>

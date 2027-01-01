@@ -1,4 +1,4 @@
-# QuillPair Studio 2.7
+# QuillPair Studio 2.8
 
 Follow [the setup instructions](README.md) in this checkout. Stop any earlier server before launching. Keep one browser tab open and use fictional examples first.
 
@@ -20,6 +20,12 @@ The counters are local to this running process. They record only a category, cou
 
 ## Discover
 
-1. Compare your own permitted mark and open Discover. In My profile card, enter your LinkedIn slug or GitHub username and confirm. This stores the handles and a digest of the normalized mark inside the encrypted vault. It does not publish a reference. Up to five distinct marks can share the card.
+1. Compare your own permitted mark and open Collection. In My profile card, enter your LinkedIn slug or GitHub username and confirm. This stores the handles and a digest of the normalized mark inside the encrypted vault. It does not publish a reference. Up to five distinct marks can share the card.
 2. Compare that image again to retrieve the links. These are self-declared handles. A copied mark can reveal the card in an unlocked workspace. This feature cannot authenticate a person. Delete the card to remove it from active state. The previous encrypted revision can retain it.
 3. For public comparison, select the Wikimedia collection, review the request and approve it. Compare a single page or up to ten pages in sequence. Stop after current page prevents the next request. Some references may be unavailable. The five closest results are review leads. A high score does not identify a signer.
+
+## Free online search
+
+After comparing a mark, choose Search public references and approve the request. The default search downloads up to ten pages of public Wikimedia references with listed handles and ranks them locally. A result links to a reference and does not verify who signed your image. If you want a different collection, use More search options. The optional personal card is now in Collection.
+
+For a separate search, open Discover and review Look for published copies. Saving the normalized PNG writes an unencrypted file. Opening Google Images only opens the external site. Manually selecting that file there discloses its visible contents to Google. Avoid submitting sensitive signatures. Results stay in the external tab. No API key, new package, paid cloud project or automatic image upload is involved.

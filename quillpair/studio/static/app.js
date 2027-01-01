@@ -152,7 +152,8 @@ $("login").onsubmit = async (e) => {
 function page(id) {
   current = id;
   if (id === "activity") showAlerts();
-  if (id === "research") renderCard();
+  if (id === "library") renderCard();
+  resetLens();
   if (id !== "research") stopBatch = true;
   write("notice", "");
   ["eyeline", "title", "sub"].forEach((k, i) => write(k, pages[id][i]));
@@ -785,7 +786,38 @@ $("removeCard").onclick = () => changeCard(true);
 
 let stopBatch = false;
 let publicRun = 0, nextPage = 0;
+function resetLens() {
+  $("lensOK").checked = false;
+  $("savePreview").disabled = $("openLens").disabled = true;
+  $("lensPanel").hidden = !scan;
+  if (scan) $("lensPreview").src = "data:image/png;base64," + scan.preview;
+  else $("lensPreview").removeAttribute("src");
+}
+$("lensOK").onchange = () => {
+  $("savePreview").disabled = $("openLens").disabled = !scan || !$("lensOK").checked;
+};
+$("savePreview").onclick = () => {
+  if (!scan || !$("lensOK").checked) return;
+  const link = document.createElement("a");
+  link.download = "quillpair-preview.png";
+  link.href = "data:image/png;base64," + scan.preview;
+  link.click();
+};
+$("openLens").onclick = () => {
+  if (scan && $("lensOK").checked)
+    window.open("https://images.google.com/", "_blank", "noopener,noreferrer");
+};
+$("searchNow").onclick = async () => {
+  if (!scan || $("batchSearch").disabled) return;
+  if (!confirm("Request up to 10 pages of Wikimedia records with public profile links? Wikimedia sees your IP and the collection request. Your image stays local.")) return;
+  $("scope").value = "profiles";
+  clearPublic();
+  page("research");
+  $("onlineOK").checked = true;
+  await findPublic(0, true);
+};
 function clearPublic() {
+  resetLens();
   publicRun++;
   stopBatch = true;
   $("stopBatch").hidden = true;
