@@ -61,6 +61,24 @@ def paired(engine, gray, expected):
     return before, after, decision
 
 
+def cohort(wanted, seen, labels):
+    missing = set(wanted) - seen
+    if missing:
+        raise ValueError(f"Incomplete validation set: missing {len(missing)} of {len(wanted)} scans. "
+                         f"First missing record: {min(missing)}. Check the original ZIP and manifest.")
+    counts = Counter(wanted.values())
+    paired_counts = Counter(labels)
+    excluded = {w: dict(manifest=n, paired=paired_counts[w],
+                        reason="manifest_under_six" if n < 6 else "under_six_after_screening")
+                for w,n in sorted(counts.items()) if paired_counts[w] < 6}
+    keep = np.array([w not in excluded for w in labels], dtype=bool)
+    summary = dict(manifest_writers=len(counts), evaluated_writers=len(counts)-len(excluded),
+                   evaluated_scans=int(keep.sum()), excluded_writers=excluded)
+    if summary["evaluated_writers"] < 4:
+        raise ValueError(f"Need four eligible writers for four rotations. Counts: {summary}")
+    return keep, summary
+
+
 def measure(engine, root, wanted, samples):
     decisions = Counter()
     rejected = [0, 0]
@@ -83,12 +101,12 @@ def measure(engine, root, wanted, samples):
         labels.append(wanted[key])
         original.append(engine.vector(old))
         cleaned.append(original[-1] if same else engine.vector(new))
-    if seen != set(wanted) or set(labels) != set(wanted.values()) or min(Counter(labels).values()) < 6:
-        raise ValueError("Incomplete validation set or too few paired samples.")
-    ids = np.asarray(labels)
-    before = rotations(np.asarray(original), ids)
-    after = rotations(np.asarray(cleaned), ids)
+    keep, summary = cohort(wanted, seen, labels)
+    ids = np.asarray(labels)[keep]
+    before = rotations(np.asarray(original)[keep], ids)
+    after = rotations(np.asarray(cleaned)[keep], ids)
     return dict(split="validation", model=engine.version, scans=len(seen), paired=len(labels),
+                cohort=summary,
                 rejected_before=rejected[0], rejected_after=rejected[1],
                 cleanup=dict(decisions), changed_masks=changed, before=before, after=after,
                 delta_percentage_points={k:round(100*(after[k]-before[k]),4)
@@ -105,6 +123,8 @@ def main():
     wanted = {r["path"]:r["family"] for r in rows}
     if len(rows) != len(wanted) or len(wanted) != 1093 or len(set(wanted.values())) != 41:
         raise ValueError("Expected the original 1,093 validation images from 41 writers.")
+    small = {w:n for w,n in Counter(wanted.values()).items() if n < 6}
+    print("Writers below six scans in manifest:", small, flush=True)
     report = measure(Encoder(CHECKPOINT), root, wanted, raw_samples(ZIP, wanted, BASE))
     out = HOME/"reports"/"cleanup-validation.json"
     out.parent.mkdir(parents=True,exist_ok=True)

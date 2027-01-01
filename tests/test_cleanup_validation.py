@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
-from quillpair.evaluation.cleanup_validation import measure, paired
+from quillpair.evaluation.cleanup_validation import measure, paired, cohort
 from quillpair.studio.engine import Encoder
 
 
@@ -43,6 +43,15 @@ class CleanupComparison(TestCase):
                 self.assertEqual(result["after"]["unknown_queries"],41*6*5)
                 self.assertEqual(result["after"]["correct"],1)
                 self.assertEqual(result["changed_masks"],0)
+                key, _ = samples.popitem()
+                with self.assertRaisesRegex(ValueError,"missing 1 of 246"):
+                    measure(Encoder(),root,wanted,samples.items())
+                del wanted[key]
+                result = measure(Encoder(),root,wanted,samples.items())
+                self.assertEqual(result["cohort"]["evaluated_writers"],40)
+                self.assertEqual(result["cohort"]["evaluated_scans"],240)
+                self.assertEqual(result["before"]["known_queries"],40*15)
+                self.assertEqual(result["before"],result["after"])
                 samples.popitem()
                 with self.assertRaisesRegex(ValueError,"Incomplete"):
                     measure(Encoder(),root,wanted,samples.items())
@@ -60,3 +69,13 @@ class CleanupComparison(TestCase):
             old,new,decision = paired(model,gray,model.normalize(gray))
         self.assertEqual(decision, "median3")
         self.assertFalse(np.array_equal(old,new))
+
+    def test_screened_out_and_zero_survivors(self):
+        labels = list("ABCD")*6
+        wanted = dict(enumerate(labels + list("EF")*6))
+        keep, info = cohort(wanted, set(wanted), labels + list("EE"))
+        self.assertEqual(keep.sum(),24)
+        self.assertEqual(info["excluded_writers"]["F"]["paired"],0)
+        self.assertEqual(info["excluded_writers"]["E"]["reason"],"under_six_after_screening")
+        with self.assertRaisesRegex(ValueError,"four eligible"):
+            cohort(wanted,set(wanted),[])
