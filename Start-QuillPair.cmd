@@ -2,28 +2,16 @@
 setlocal
 cd /d "%~dp0"
 set "PY=%USERPROFILE%\.venvs\quillpair\Scripts\python.exe"
-set "CKPT=%USERPROFILE%\QuillPairData\checkpoints\20261230_035558\best_model.pt"
-if not exist "%PY%" (
- echo QuillPair virtual environment missing. See START-HERE.md.
- pause
- exit /b 1
-)
-"%PY%" -B -c "import flask, requests, cryptography, waitress, numpy, cv2, PIL" 2>nul
-if errorlevel 1 (
- echo Installing studio dependencies into the QuillPair virtual environment.
- "%PY%" -m pip install -r requirements.txt -r requirements-studio.txt
- if errorlevel 1 goto failed
-)
-if exist "%CKPT%" (
- echo Loading the local QuillPair checkpoint.
- "%PY%" -B -m quillpair.studio.server --checkpoint "%CKPT%"
-) else (
- echo QuillPair checkpoint missing. Starting separate shape-only sandbox.
- "%PY%" -B -m quillpair.studio.server
-)
+set "CKPT=%USERPROFILE%\QuillPairData\v2\checkpoints\20261230_232937\best_model.pt"
+if not exist "%PY%" goto failed
+if not exist "%CKPT%" goto failed
+echo Checking spatial features and temporary encrypted storage...
+"%PY%" -B -m quillpair.studio.check
+if errorlevel 1 goto failed
+"%PY%" -B -m quillpair.studio.server --checkpoint "%CKPT%"
 if errorlevel 1 goto failed
 exit /b 0
 :failed
-echo QuillPair stopped. See the error above and START-HERE.md.
+echo Could not start Studio. Check README.md, your virtual environment and the V2 checkpoint at "%CKPT%".
 pause
 exit /b 1

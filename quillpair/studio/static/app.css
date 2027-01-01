@@ -466,3 +466,32 @@ a {
   top: 50%;
   border-bottom: 1px solid #9fb9ab;
 }
+#verdict {margin:16px 0;background:#f3f6f4;border-left:4px solid #67817c;padding:16px;border-radius:8px}
+#verdict strong {font: 24px Georgia,serif}
+#verdict p {margin:6px 0 10px}
+#verdict[data-status=repeat], #verdict[data-status=review] {background:#edf7e7;border-color:#47834f}
+#verdict[data-status=close] {background:#fff4d9;border-color:#ae7721}
+#verdict details, #ranks details {margin-top:12px}
+.repeat {background:var(--paper); padding:6px 10px;margin-top:6px;border-radius:8px}
+#sources select {max-width:100%}
+.card a,.entry b, .repeat small {overflow-wrap:anywhere}
+.discover {border-top:4px solid var(--green)}
+.onlinegrid {display:grid;grid-template-columns:1fr 1fr;gap:5%;margin:16px 0}
+.onlinegrid h2 {font:34px Georgia;margin:8px 0}
+.localchip {background:#eaf5e2;color:#285133;padding:6px 12px;border-radius:24px}
+#localMark {background:#fff;border:1px dashed #8baea3;border-radius:12px;padding:10px;text-align:center}
+#localPreview {display:block;max-height:95px;max-width:100%;margin:auto}
+#emptyOnline {background:var(--paper);padding:14px;border-radius:10px}
+#emptyOnline button {margin-top:8px}
+#discover+small {display:block;margin:10px 0}
+#progress:not(:empty) {font:600 14px/1.6 system-ui;padding:14px 0;color:var(--green)}
+.outcome {border-radius:12px;padding:18px;background:#f2f6ed}
+.outcome p {margin:3px 0}
+.publiccard {display:grid;grid-template-columns:190px 1fr;gap:22px;padding:18px 0;border-bottom:1px solid var(--line)}
+.publicart img {width:100%;height:92px;object-fit:contain}
+.publicinfo {min-width:0;overflow-wrap:anywhere}
+.publicinfo h3 {margin:14px 0 8px}
+.links,.social,.cite,.credit,#moreBar {margin:12px 0}
+.social a {padding:8px 14px;background:var(--dark);border-radius:8px;color:white;text-decoration:none}
+.cite select {width:auto;max-width:100%}
+@media(max-width:720px){.onlinegrid,.publiccard{grid-template-columns:1fr;gap:12px}.publicart img{width:160px}}

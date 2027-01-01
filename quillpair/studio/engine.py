@@ -1,5 +1,6 @@
 """Feature extraction and conservative, reversible local learning."""
 
+from .spatial import binding, embed
 import base64
 import hashlib
 import io
@@ -54,8 +55,10 @@ class Encoder:
             self.model = SiameseNetwork(data["embedding_dim"])
             self.model.load_state_dict(data["model_state_dict"])
             self.model.eval()
-            self.version = hashlib.sha256(path.read_bytes()).hexdigest()
-            self.name = f"Siamese CNN / epoch {int(data['epoch'])}"
+            if data["embedding_dim"] != 128 or data["epoch"] != 7:
+                raise ValueError("Expected the V2 epoch 7 checkpoint with 128 global features.")
+            self.version = binding(hashlib.sha256(path.read_bytes()).hexdigest())
+            self.name = f"V2.6 · 4×8 spatial CNN / epoch {int(data['epoch'])}"
 
     def vector(self, pixels):
         if self.model is not None:
@@ -63,7 +66,7 @@ class Encoder:
 
             x = torch.from_numpy(pixels.astype(np.float32) / 255)[None, None]
             with torch.inference_mode():
-                v = self.model.encoder(x)[0].numpy()
+                v = embed(self.model.encoder, x)[0].numpy()
         else:
             v = (
                 cv2.resize(pixels, (32, 16), interpolation=cv2.INTER_AREA)
@@ -101,6 +104,9 @@ def learn(groups, enabled=True):
     """
     ready = [g for g in groups if g["kind"] == "person" and len(g["samples"]) >= 3]
     info = dict(active=False, eligible=len(ready), enabled=enabled)
+    if sum(min(12, len(g["samples"])) for g in ready) > 360:
+        info["limited"] = True
+        return info, None
     if not enabled or len(ready) < 2:
         return info, None
     rows, labels = [], []
@@ -116,11 +122,13 @@ def learn(groups, enabled=True):
     fitted = smooth @ y
     diag = np.diag(smooth)[:, None]
     loo = (fitted - diag * y) / (1 - diag)
-    base = np.full_like(y, -2.0)
-    for i, label in enumerate(labels):
-        counts = y.sum(0) - y[i]
-        means = (y.T @ x - np.outer(y[i], x[i])) / counts[:, None]
-        base[i] = unit(means) @ x[i]
+    totals = gram @ y
+    lengths = (y * totals).sum(0)
+    squares = np.broadcast_to(lengths, totals.shape).copy()
+    idx = np.arange(len(labels))
+    squares[idx, labels] += gram.diagonal() - 2 * totals[idx, labels]
+    totals[idx, labels] -= gram.diagonal()
+    base = totals / np.sqrt(np.maximum(squares, 1e-20))
     baseline = int(np.sum(base.argmax(1) == labels))
     correct = int(np.sum(loo.argmax(1) == labels))
     info.update(active=correct > baseline, correct=correct, baseline=baseline, n=len(x))

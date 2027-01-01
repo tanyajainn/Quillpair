@@ -9,6 +9,8 @@ import webbrowser
 from flask import Flask, jsonify, request, send_from_directory
 from .engine import Encoder, compare, learn, read_image
 from .storage import Vault
+from .discovery import query_for, load_public, rank, BATCH, PAGES
+from .spatial import review
 from .research import ocr, tesseract, lookup, catalog, catalog_rows
 
 
@@ -27,6 +29,7 @@ def create_app(folder, encoder, token, host):
     session = dict(last=0, candidate=None, failures=0, retry=0)
 
     def lock():
+        cache.clear()
         vault.lock()
         session["candidate"] = None
 
@@ -78,6 +81,55 @@ def create_app(folder, encoder, token, host):
         return dict(
             groups=groups, events=vault.data["events"], learn=info, rev=vault.rev
         )
+
+    cache = {}
+    downloading = threading.Lock()
+
+    @app.post("/api/discover")
+    def discover():
+        data = request.get_json()
+        if not isinstance(data,dict):
+            return jsonify(error="Expected an object."),400
+        mode = data.get("mode")
+        index = data.get("index")
+        try:
+            query_for(mode, index)
+        except ValueError as exc:
+            return jsonify(error=str(exc)),400
+        with mutex:
+            expire()
+            if vault.data is None:
+                return jsonify(error="Vault locked."),401
+            candidate = session["candidate"]
+            if not candidate or data.get("candidate") != candidate["id"]:
+                return jsonify(error="Compare your crop again."),400
+            if data.get("approved") is not True:
+                return jsonify(error="Approve public reference downloads first."),400
+            session["last"] = time.monotonic()
+            missing = (mode,index) not in cache
+            if missing and not downloading.acquire(blocking=False):
+                return jsonify(error="A reference download is already running."),409
+        # Let lock/discard/expiry proceed during slow network requests.
+        try:
+            if missing:
+                fetched = load_public(mode,index,encoder)
+            with mutex:
+                expire()
+                if vault.data is None or session["candidate"] is not candidate:
+                    return jsonify(error="Scan expired or changed. Start again."),409
+                if missing:
+                    cache[mode,index] = fetched
+                pages = [cache[mode,i] for i in range(index+1) if (mode,i) in cache]
+                records = {(r["qid"],r["filename"]): r for group,_ in pages for r in group}
+                return jsonify(results=rank(records.values(), candidate),
+                               compared=len(records), requested=sum(n for _,n in pages),
+                               more=index+1<PAGES and cache[mode,index][1]==BATCH,
+                               page=index+1,cached=not missing)
+        except ValueError as exc:
+            return jsonify(error=str(exc)),400
+        finally:
+            if missing:
+                downloading.release()
 
     @app.post("/api/<action>")
     def api(action):
@@ -154,21 +206,75 @@ def create_app(folder, encoder, token, host):
                     session["candidate"] = sample
                     groups = vault.data["groups"]
                     _, head = learn(groups, vault.data["learning"])
+                    rows = compare(groups, sample, head)
                     return jsonify(
+                        decision=review(rows, groups, encoder.model is not None),
                         id=sample["id"],
                         preview=sample["preview"],
-                        rows=compare(groups, sample, head),
+                        rows=rows,
                     )
                 if d.get("rev") != vault.rev:
                     raise ValueError("Collection changed. Reload the workspace.")
                 state = deepcopy(vault.data)
                 groups = state["groups"]
                 g = next((g for g in groups if g["id"] == d.get("group")), None)
-                if action in ("delete", "edit", "remove", "link") and not g:
+                if action in ("delete", "edit", "remove", "link", "sighting", "forget", "undo_name", "split", "cite", "uncite") and not g:
                     raise ValueError("Select a record.")
                 if action in ("edit", "new", "link") and d.get("confirmed") is not True:
                     raise ValueError("Confirm the assignment first.")
-                if action == "learning":
+                if action in ("sighting", "forget", "undo_name", "split", "cite", "uncite") and d.get("confirmed") is not True:
+                    raise ValueError("Confirm the change first.")
+                if action == "sighting":
+                    sample = session["candidate"]
+                    if not sample or sample["id"] != d.get("candidate"):
+                        raise ValueError("Compare again.")
+                    item = next((i for i in g["samples"] if i["fingerprint"] == sample["fingerprint"]), None)
+                    if not item:
+                        raise ValueError("Only identical normalized pixels can be logged as a repeat.")
+                    if len(item.get("seen", [])) >= 100:
+                        raise ValueError("Remove an older sighting first.")
+                    item.setdefault("seen", []).append({k:sample[k] for k in ("id","date","doc")})
+                    note = "Repeat logged for " + g["id"]
+                elif action == "forget":
+                    item = next((i for i in g["samples"] if i["id"] == d.get("sample")), None)
+                    if not item or not any(t["id"] == d.get("entry") for t in item.get("seen", [])):
+                        raise ValueError("Sighting unavailable.")
+                    item["seen"] = [t for t in item["seen"] if t["id"] != d["entry"]]
+                    note = "Repeat removed from " + g["id"]
+                elif action == "split":
+                    item = next((i for i in g["samples"] if i["id"] == d.get("sample")), None)
+                    if not item or len(g["samples"]) < 2 or len(groups) >= 200:
+                        raise ValueError("Cannot separate this example.")
+                    g["samples"].remove(item)
+                    state["counter"] += 1
+                    number = f"{state['counter']:04}"
+                    groups.append(dict(id="QP-"+number, name="Unknown "+number, kind="unknown",
+                                       org="", role="", place="", notes="", samples=[item]))
+                    note = "Separated sample from " + g["id"] + " into QP-" + number
+                elif action == "undo_name":
+                    if g["kind"] != "person":
+                        raise ValueError("This record is already anonymous.")
+                    g.update(kind="unknown", name="Unknown "+g["id"][3:], org="", role="", place="", notes="", sources=[])
+                    note = "Removed profile details and learning label for " + g["id"]
+                elif action == "cite":
+                    import re
+                    url = clean(d, "url", 1000)
+                    title = clean(d, "title", 200)
+                    if not title or not re.fullmatch(r"https://(?:[a-z]{2}\.wikipedia\.org/wiki/[^\s]+|www\.wikidata\.org/wiki/Q[1-9][0-9]{0,11})", url):
+                        raise ValueError("Choose a public article.")
+                    refs = g.setdefault("sources", [])
+                    if len(refs) >= 20 or any(i["url"] == url for i in refs):
+                        raise ValueError("Already saved or source limit reached.")
+                    refs.append(dict(id=secrets.token_hex(8), title=title, url=url,
+                                     date=datetime.now(timezone.utc).isoformat(timespec="seconds")))
+                    note = "Context source added to " + g["id"]
+                elif action == "uncite":
+                    refs = g.get("sources", [])
+                    if not any(i["id"] == d.get("entry") for i in refs):
+                        raise ValueError("Source unavailable.")
+                    g["sources"] = [i for i in refs if i["id"] != d["entry"]]
+                    note = "Source removed from " + g["id"]
+                elif action == "learning":
                     state["learning"] = not state["learning"]
                     note = (
                         "Adaptive ranking enabled"
@@ -233,6 +339,8 @@ def create_app(folder, encoder, token, host):
                     }[action]
                 else:
                     return jsonify(error="Unknown action."), 404
+                if action in ("new", "edit", "link", "delete", "remove"):
+                    note += " · " + g["id"]
                 vault.save(state, note)
                 session["candidate"] = None
                 return jsonify(public())
@@ -246,13 +354,13 @@ def main():
     from waitress import create_server
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
     home = Path.home() / "QuillPairData"
     checkpoint = args.checkpoint
     encoder = Encoder(checkpoint)
-    folder = home / "studio" / encoder.version[:16]
+    folder = home / "studio-v25" / encoder.version[:16]
     token = secrets.token_urlsafe(32)
     host = "127.0.0.1:48731"
     app = create_app(folder, encoder, token, host)

@@ -53,8 +53,8 @@ const pages = {
   ],
   research: [
     "03 / PUBLIC CONTEXT",
-    "Document research",
-    "Review public clues locally, then choose what to search online.",
+    "Discover sources",
+    "Compare a mark with public references or research an organization on the document.",
   ],
   activity: [
     "04 / CONTROLS",
@@ -121,7 +121,7 @@ async function init() {
     info.engine +
       " · " +
       (info.engine.includes("CNN")
-        ? "Trained on synthetic strokes."
+        ? "V2 checkpoint with 4,224 features. Suggestions require independent review."
         : "Visual features only. No checkpoint loaded."),
   );
   write(
@@ -165,6 +165,7 @@ function invalidate() {
   $("remoteResults").replaceChildren();
   write("picked", "Choose a mark in Compare first.");
   scan = null;
+  clearPublic();
   $("sample").removeAttribute("src");
   $("results").hidden = true;
   $("empty").hidden = false;
@@ -351,24 +352,45 @@ $("scan").onclick = async () => {
     });
     if (id !== generation) return;
     scan = result;
+    clearPublic();
     write("picked", "Current crop: " + ($("doc").value || "Untitled"));
     $("sample").src = "data:image/png;base64," + scan.preview;
     $("empty").hidden = true;
     $("results").hidden = false;
     let same = scan.rows.some((r) => r.duplicate);
     $("create").hidden = $("unknown").hidden = same;
-    write(
-      "verdict",
-      same
-        ? "Identical normalized pixels already stored. A copy cannot confirm authorship."
-        : scan.rows.length
-          ? "Review only. Scores show shape similarity, not identity or probability."
-          : "First sample. Choose a named record or an unknown group.",
-    );
+    const decision = scan.decision;
+    const messages = {
+      empty: ["First sample", "Save a named profile or start an anonymous record."],
+      repeat: ["Previously saved mark", "The normalized pixels match a saved sample. A copy cannot establish authorship."],
+      limited: ["More references needed", "Compare visually. The review rule needs two or more groups and five different samples in each."],
+      close: ["Too close to call", "The two leading groups have similar scores. Keep the mark separate unless independently verified."],
+      unresolved: ["No clear match", "Save as unknown to check for future appearances."],
+      review: ["Candidate for review", "Check the source independently before linking. The review rule is experimental."]
+    };
+    const [title, help] = messages[decision.status];
+    const panel = $("verdict");
+    panel.dataset.status = decision.status;
+    panel.replaceChildren(make("strong", title), make("p", help));
+    if (decision.margin !== null) {
+      panel.append(make("small", "Top score " + scan.rows[0].score.toFixed(4) +
+        "   ·   Gap to second " + decision.margin.toFixed(4)));
+      const details = make("details", "");
+      details.append(make("summary","How to read these scores"),
+        make("p","Cosine similarity measures shape. It is not a probability. The experimental rule uses a minimum score of 0.936268 and a gap of 0.0175. It was tuned with 30 profiles and five examples each. Error rates in this collection are unknown."));
+      panel.append(details);
+    }
+    if (same) {
+      const group = state.groups.find(g => g.id === scan.rows[0].id);
+      button(panel, "Log repeat in " + group.id, () => {
+        if (confirm("Record this document and time without adding another training example?"))
+          return mutate("sighting", {candidate: scan.id, group:group.id, confirmed:true});
+      }, "main");
+    }
     const learned = [...scan.rows]
       .filter((r) => r.learned !== null)
       .sort((a, b) => b.learned - a.learned);
-    if (learned.length)
+    if (learned.length && !same && decision.status === "review")
       $("ranks").append(
         make(
           "p",
@@ -376,14 +398,22 @@ $("scan").onclick = async () => {
             state.groups.find((g) => g.id === learned[0].id).name,
         ),
       );
-    for (const r of scan.rows) {
+    let target = $("ranks");
+    for (const [rank, r] of scan.rows.entries()) {
+      if (rank === (same ? 1 : 5)) {
+        target = make("details","");
+        target.append(make("summary", "Other groups (" + (scan.rows.length - rank) + ")"));
+        $("ranks").append(target);
+      }
       let g = state.groups.find((g) => g.id === r.id),
-        box = row($("ranks"), "entry"),
+        box = row(target, "entry"),
         line = row(box, "row spread");
       line.append(
         make("b", g.name),
         make("span", g.id + " · " + r.score.toFixed(3)),
       );
+      box.append(make("small", (g.kind === "person" ? "Profile" : "Anonymous group") +
+        " · " + g.samples.length + " distinct · " + repeats(g) + " repeats"));
       if (g.org || g.place)
         box.append(make("small", [g.org, g.place].filter(Boolean).join(" · ")));
       let pair = row(box, "row spread");
@@ -422,6 +452,7 @@ $("scan").onclick = async () => {
 };
 async function mutate(action, extra = {}) {
   state = await api(action, { ...extra, rev: state.rev });
+  $("sources").replaceChildren();
   clear();
   $("filter").value = "";
   refresh();
@@ -458,6 +489,9 @@ $("profile").onsubmit = async (e) => {
 };
 $("unknown").onclick = () =>
   mutate("new", { candidate: scan.id, confirmed: true });
+function repeats(g) {
+  return g.samples.reduce((n,x) => n + (x.seen || []).length, 0);
+}
 function cards() {
   const graph = $("graph");
   graph.replaceChildren();
@@ -487,13 +521,25 @@ function cards() {
         "small",
         g.id + " / " + (g.kind === "person" ? "Profile" : "Unknown"),
       ),
-      make("small", g.samples.length + " saved"),
+      make("small", g.samples.length + " distinct · " + repeats(g) + " repeats"),
     );
     box.append(
       make("h3", g.name),
       make("p", [g.role, g.org, g.place].filter(Boolean).join(" · ")),
     );
     if (g.notes) box.append(make("p", g.notes));
+    const dates = g.samples.flatMap(s => [s.date, ...(s.seen || []).map(r => r.date)]).sort();
+    box.append(make("small", "First seen " + new Date(dates[0]).toLocaleDateString() +
+      " · Last seen " + new Date(dates.at(-1)).toLocaleString()));
+    for (const source of g.sources || []) {
+      const line = row(box,"row spread");
+      const ref = make("a", "Context · " + source.title + " ↗");
+      ref.href = source.url;
+      ref.target = "_blank";
+      ref.rel = "noopener noreferrer";
+      line.append(ref);
+      button(line,"Remove source", () => mutate("uncite",{group:g.id,entry:source.id,confirmed:true}),"soft");
+    }
     let actions = row(box);
     button(actions, g.kind === "person" ? "Edit" : "Assign identity", () =>
       form(g),
@@ -507,12 +553,25 @@ function cards() {
       },
       "danger",
     );
+    if (g.kind === "person") button(actions, "Return to unknown", () => {
+      if (confirm("Clear profile details, notes and sources? Samples, aliases and sightings stay. This group leaves adaptive learning."))
+        return mutate("undo_name", {group:g.id, confirmed:true});
+    }, "soft");
     for (let s of [...g.samples].reverse()) {
       let line = row(box, "entry row spread");
       preview(line, s.preview);
       let label = make("div", s.doc);
       label.append(make("small", new Date(s.date).toLocaleString()));
       line.append(label);
+      if (g.samples.length > 1) button(line, "Separate", () => {
+        if (confirm("Move this sample and its sightings to a new anonymous group?"))
+          return mutate("split",{group:g.id, sample:s.id, confirmed:true});
+      }, "soft");
+      for (const seen of [...(s.seen || [])].reverse()) {
+        const log = row(box, "row spread repeat");
+        log.append(make("small", "Repeat · " + seen.doc + " · " + new Date(seen.date).toLocaleString()));
+        button(log, "Undo repeat", () => mutate("forget",{group:g.id, sample:s.id, entry:seen.id, confirmed:true}), "soft");
+      }
       if (g.samples.length > 1)
         button(
           line,
@@ -535,12 +594,12 @@ function refresh() {
   write(
     "status",
     n +
-      " profiles · " +
+      (n === 1 ? " profile · " : " profiles · ") +
       (state.groups.length - n) +
-      " unknowns · " +
+      (state.groups.length-n === 1 ? " unknown · " : " unknowns · ") +
       info.engine,
   );
-  write("count", state.groups.length + " groups");
+  write("count", state.groups.length + (state.groups.length === 1 ? " group" : " groups"));
   cards();
   let m = state.learn;
   write(
@@ -554,7 +613,7 @@ function refresh() {
     ),
     make(
       "p",
-      !m.enabled
+      m.limited ? "Adaptive ranking paused above 360 fitting examples. Centroid comparison is available." : !m.enabled
         ? "Adaptive ranking is off."
         : m.n
           ? "Leave-one-out check on " +
@@ -627,6 +686,19 @@ $("search").onclick = async () => {
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       $("sources").append(link, make("p", r.text));
+      if (state.groups.length) {
+        const bar = row($("sources"));
+        const pick = make("select","");
+        pick.setAttribute("aria-label","Record for this source");
+        pick.add(new Option("Choose a record", ""));
+        for (const g of state.groups) pick.add(new Option(g.id + " · " + g.name,g.id));
+        bar.append(pick);
+        button(bar,"Save context", () => {
+          if (!pick.value) throw Error("Choose a record.");
+          if (confirm("Save the article link as context only? This does not verify a signer."))
+            return mutate("cite", {group:pick.value,title:r.title,url:r.url,confirmed:true});
+        });
+      }
     }
   } finally {
     $("search").disabled = false;
@@ -635,7 +707,7 @@ $("search").onclick = async () => {
 $("url").oninput = () => ($("catalogConsent").checked = false);
 async function runCatalog(remote) {
   const url = remote ? $("url").value.trim() : "";
-  if (!scan) throw Error("Compare a signature first, then return to Research.");
+  if (!scan) throw Error("Compare a signature first, then return to Discover.");
   if (remote && (!url || !$("catalogConsent").checked))
     throw Error("Check the source and confirm permission first.");
   const target = $("remoteResults"),
@@ -653,8 +725,110 @@ async function runCatalog(remote) {
     let e = row(target, "row entry");
     preview(e, r.preview);
     e.append(make("b", r.alias), make("small", "Cosine " + r.score.toFixed(3)));
+    if (Object.keys(r.profiles || {}).length) profiles(e,r);
   }
 }
 $("demoCatalog").onclick = () => runCatalog(false);
 $("onlineCatalog").onclick = () => runCatalog(true);
+let publicRun = 0, nextPage = 0;
+function clearPublic() {
+  publicRun++;
+  nextPage = 0;
+  $("onlineOK").checked = false;
+  $("discover").disabled = !scan;
+  $("nextBatch").disabled = false;
+  $("moreBar").hidden = true;
+  $("evidence").replaceChildren();
+  write("progress", "");
+  $("localMark").hidden = !scan;
+  $("emptyOnline").hidden = Boolean(scan);
+  if (scan) $("localPreview").src = "data:image/png;base64," + scan.preview;
+  else $("localPreview").removeAttribute("src");
+}
+function external(parent, label, url) {
+  const link = make("a", label + " ↗");
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  parent.append(link);
+}
+function profiles(parent, item) {
+  const social = Object.entries(item.profiles || {});
+  if (!social.length) {
+    parent.append(make("small","No supported social link in this record."));
+    return;
+  }
+  const links = row(parent, "row social");
+  for (const [label, url] of social) external(links, label, url);
+}
+function presentPublic(data) {
+  const target = $("evidence");
+  target.replaceChildren();
+  const count = data.compared;
+  write("progress", count + " reference images compared · " + data.requested +
+    " records returned · Page " + data.page + (data.cached ? " · In memory" : ""));
+  const exact = data.results.some(r => r.exact);
+  const message = row(target, "outcome");
+  message.append(make("strong", exact ? "Same normalized image found" : "No exact image found"),
+    make("p",exact ? "The same image can be copied. Review the original source before drawing conclusions." :
+      "A similar shape can belong to someone else. These are the closest images in this limited collection."));
+  if (count) message.append(make("small","Links belong to the public records. They do not establish who signed your document."));
+  for (const r of data.results) {
+    const card = row(target, "publiccard");
+    const art = row(card,"publicart");
+    preview(art, r.preview);
+    const info = row(card,"publicinfo");
+    info.append(make("small", (r.exact ? "Identical normalized pixels" : "Visual comparison") +
+       " · Cosine " + r.score.toFixed(4)));
+    const details = make("details","");
+    details.open = r.exact;
+    details.append(make("summary","Review public record · " + r.qid), make("h3",r.title));
+    const anchors = row(details,"row links");
+    external(anchors,"Wikidata",r.source);
+    external(anchors,"Original file & license",r.file);
+    profiles(details,r);
+    if (state.groups.length) {
+      const actions = row(details,"row cite");
+      const pick = make("select","");
+      pick.setAttribute("aria-label","Save reference to record");
+      pick.add(new Option("Choose a record",""));
+      for (const g of state.groups) pick.add(new Option(g.id + " · " +g.name,g.id));
+      actions.append(pick);
+      button(actions,"Save source",() => {
+        if (!pick.value) throw Error("Choose a record first.");
+        if (confirm("Save a public source for review? This will not assign a name or train the model."))
+          return mutate("cite",{group:pick.value,url:r.source,title:r.title,confirmed:true});
+      },"soft");
+    }
+    info.append(details);
+  }
+  if (count) {
+    const credit = row(target,"row credit");
+    credit.append(make("small","Reference previews normalized from Wikimedia Commons. See each file for credit and reuse terms."));
+  }
+  nextPage = data.page;
+  $("moreBar").hidden = false;
+  $("nextBatch").hidden = !data.more;
+}
+async function findPublic(index) {
+  if (!scan || !$("onlineOK").checked) throw Error("Compare a crop and approve the collection request first.");
+  const run = ++publicRun;
+  const id = scan.id;
+  $("discover").disabled = $("nextBatch").disabled = true;
+  write("progress","Checking page " + (index+1) + " of public records. Your crop stays local…");
+  try {
+    const data = await api("discover",{mode:$("scope").value,index,candidate:id,approved:true});
+    if (run === publicRun && scan?.id===id) presentPublic(data);
+  } catch(e) {
+    if (run === publicRun) write("progress", "Search interrupted. " + e.message);
+  } finally {
+    if (run === publicRun) $("discover").disabled = $("nextBatch").disabled = false;
+  }
+}
+$("scope").onchange = $("clearHits").onclick = clearPublic;
+$("onlineOK").onchange = () => { if (!$("onlineOK").checked) clearPublic(); };
+$("discover").onclick = () => findPublic(0);
+$("nextBatch").onclick = () => findPublic(nextPage);
+clearPublic();
+$("discoverLink").onclick = () => page("research");
 init();
