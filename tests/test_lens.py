@@ -27,3 +27,11 @@ class Lens(unittest.TestCase):
         for item in (None, "bad!", "a"*12000001):
             with self.assertRaises(ValueError):
                 clean_png(item)
+
+    def test_default_opens_local_editor_only(self):
+        from unittest.mock import patch
+        from quillpair.lens import main, EDITOR
+        with patch("sys.argv", ["lens"]), patch("webbrowser.open") as launch:
+            main()
+            launch.assert_called_once_with(EDITOR)
+            self.assertTrue(EDITOR.startswith("file:"))

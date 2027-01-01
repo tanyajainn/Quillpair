@@ -55,3 +55,17 @@ Run `python -B -m unittest discover -s tests -p test_cleanup.py` for regression 
 | 7 px | 50 | 98.87% | 96.63% |
 
 Ink retention includes damage caused by the injected noise itself. These measurements describe one synthetic stroke pattern. They do not measure recognition accuracy or web coverage.
+
+## Raw validation after cleanup
+
+The old test masks already passed through thresholding. Running the final held-out command again cannot measure a change to the grayscale input. No post-cleanup real recognition result is claimed in this release.
+
+On the original Windows machine keep the trusted source ZIP under Downloads, the imported validation split in QuillPairData/real/mendeley-v1 and the V2 epoch 7 checkpoint in its existing location. Use the original import environment with rarfile and 7-Zip. Run from the repository root.
+
+```powershell
+& "$HOME\.venvs\quillpair\Scripts\python.exe" -B -u -m quillpair.evaluation.cleanup_validation
+```
+
+The importer temporarily unpacks archive contents on local disk. Only validation rows are selected for scoring. The runner checks 1,093 records from 41 writers and compares accepted unfiltered masks with the frozen originals. It reports input rejections separately and uses the same samples accepted by both paths for recognition. Both references and queries are processed under each condition. No prior vault fingerprints or learned ranking are used. The experiment isolates filtering for full scans and does not test manual crop selection.
+
+Five seeded rotations each split the 41 writers into four groups. Each group takes one turn as unknown, leaving 30 or 31 enrolled writers with five references each. Score and gap stay fixed. Compare the two columns from the same run. The historical 30-writer validation used a different protocol. Repeated queries are correlated. If no masks change, the paired results should agree. Keep the aggregate report at ~/QuillPairData/reports/cleanup-validation.json outside Git. A rerun replaces this validation report. The final held-out report is separate.

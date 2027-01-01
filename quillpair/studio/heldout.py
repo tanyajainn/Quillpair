@@ -13,10 +13,15 @@ def evaluate(vectors, ids):
     writers = np.unique(ids)
     if len(writers) != 40 or any(np.sum(ids == w) < 6 for w in writers):
         raise ValueError("Expected 40 test writers with at least six distinct samples each.")
+    return rotations(vectors, ids)
+
+
+def rotations(vectors, ids):
+    writers = np.unique(ids)
     known = wrong = correct = unseen = false = top = 0
     for seed in range(5):
         rng = np.random.default_rng(seed)
-        for held in np.split(rng.permutation(writers), 4):
+        for held in np.array_split(rng.permutation(writers), 4):
             enrolled = np.setdiff1d(writers, held)
             queries, gallery = [], []
             for w in enrolled:

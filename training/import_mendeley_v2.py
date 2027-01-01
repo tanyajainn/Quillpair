@@ -116,7 +116,7 @@ def unpack(archive, dest, files):
               "An extracted file failed validation.")
 
 
-def process(path):
+def read_gray(path):
     with Image.open(path,formats=["PNG","JPEG","BMP","TIFF","WEBP"]) as im:
         check(31<=min(im.size) and im.width*im.height<=24000000 and getattr(im,'n_frames',1)==1,
               "Unsupported dimensions or multiple frames.")
@@ -125,6 +125,11 @@ def process(path):
         paper.paste(rgba,mask=rgba.getchannel("A"))
         gray=np.asarray(paper.convert("L"))
     check(np.ptp(gray)>=10,"Very low contrast")
+    return gray
+
+
+def process(path):
+    gray=read_gray(path)
     mask=threshold_image(gray,method="adaptive")
     check(0<np.count_nonzero(mask)<mask.size*.65,"Empty or excessive foreground")
     result=normalize_signature(crop_signature(mask))

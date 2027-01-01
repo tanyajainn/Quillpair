@@ -43,6 +43,14 @@ def submit(page, payload):
 
 
 def main():
+    import argparse
+    import webbrowser
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--automated", action="store_true", help="Experimental Google upload handoff")
+    if not parser.parse_args().automated:
+        if not webbrowser.open(EDITOR):
+            raise SystemExit("Open quillpair/lens.html in Chrome.")
+        return
     from playwright.sync_api import sync_playwright, Error
     with sync_playwright() as pw:
         for channel in ("chrome", "msedge"):

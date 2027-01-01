@@ -6,7 +6,10 @@ if not exist "%PY%" exit /b 1
 set "OMP_NUM_THREADS=2"
 set "OPENBLAS_NUM_THREADS=1"
 "%PY%" -B -c "import torch; print('PyTorch',torch.__version__)"
-if errorlevel 1 exit /b 1
+if errorlevel 1 (
+    echo Release unchecked. Install CPU PyTorch using the README instructions.
+    exit /b 1
+)
 "%PY%" -B -m unittest discover -s tests -v
 if errorlevel 1 exit /b 1
 "%PY%" -B -m quillpair.evaluation.demo_benchmark

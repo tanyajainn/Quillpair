@@ -22,7 +22,7 @@ button{background:#eaf2e8;color:#105947;border:none;border-radius:9px;cursor:poi
 <p><small>QuillPair keeps this selection in memory. No registration, profile or vault is needed.</small></p></article>
 <article><h2>2. Review before sharing</h2><div id="preview"><span id="empty">Your crop will appear here</span><img hidden alt="Selected image for Google Lens"></div>
 <label><input id="ok" type="checkbox" disabled> I have permission to send this preview to Google. Google receives the image and my IP address.</label>
-<button id="go" disabled>Search with Google Lens ↗</button><p role="status" id="status"></p>
+<button id="go" disabled>Show manual search instructions</button><p role="status" id="status"></p>
 <small id="manual">Chrome shortcut · Right-click the preview and select “Search with Google Lens”. Results can include lookalikes. A page containing an image does not prove who signed it.</small>
 </article></section></main>
 <script>
@@ -68,10 +68,10 @@ canvas.onpointercancel=()=>{start=null;reset()};
 $('ok').onchange=()=>{$('go').disabled=busy||!$('ok').checked};
 $('go').onclick=()=>{
  if(busy||img.hidden||!$('ok').checked)return;
- if(!connected){$('status').textContent='Right-click the preview and choose Search with Google Lens, or launch Start-Lens.cmd for the automatic handoff.';return}
+ if(!connected){$('status').textContent='Right-click the preview and choose Search with Google Lens in Chrome. If unavailable, use the Google Images camera button with a permitted crop.';return}
  busy=true;job=img.src.split(',')[1];$('go').disabled=$('ok').disabled=true;$('ok').checked=false;$('status').textContent='Opening Google image search…';
 };
-window.takeApprovedCrop=()=>{connected=true;const current=job;job=null;return current};
+window.takeApprovedCrop=()=>{if(!connected)$('go').textContent='Send approved crop to Google Lens ↗';connected=true;const current=job;job=null;return current};
 window.finishSearch=msg=>{busy=false;$('ok').disabled=img.hidden;if(!img.hidden)$('status').textContent=msg};
 clearAll();
 </script></html>

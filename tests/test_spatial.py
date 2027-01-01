@@ -3,6 +3,10 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from importlib.util import find_spec
+from unittest import SkipTest
+if find_spec("torch") is None:
+    raise SkipTest("PyTorch missing. Install CPU torch and run Check-Release.cmd for full verification.")
 import torch
 import torch.nn.functional as F
 from quillpair.models.siamese import SiameseNetwork

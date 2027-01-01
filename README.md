@@ -29,9 +29,21 @@ Each cell counts correct rankings out of 100 queries. Top 3 includes the first r
 | Tilted 10°, extended edges | 75 | 75 | 89 | 94 |
 | Tilted 10°, white border | 16 | 31 | 31 | 59 |
 
-The CNN tied the simpler baseline on first choice with extended edges. White padding introduced a visible boundary against shaded paper and both methods struggled. We added the extended-edge comparison after seeing that failure. The next experiment should measure border artifacts in the threshold mask. These tests use only enrolled synthetic families and say nothing about real writers, forgeries or unknown rejection.
+The CNN tied the simpler baseline on first choice with extended edges. White padding introduced a visible boundary against shaded paper and both methods struggled. We added the extended-edge comparison after seeing that failure. The next experiment should measure border artifacts in the threshold mask. These ranking counts cover only enrolled synthetic families. They do not measure real writers or forgeries.
 
-The [training script](training/demo_weights.py) used 48 generated families, six samples each, seed 3401 and seven CPU epochs. To train a separate copy run `python -B -m training.demo_weights my-demo.npz` outside published artifacts. The shipped loader checks the bundled file's SHA-256. The benchmark uses seed 3402 and 20 new families with five references and five queries each. It ranks normalized family means using cosine similarity. Both tilted conditions reuse the same queries with alternating +10° and −10° rotation. We ran this on Linux with PyTorch 2.16.0+cpu. Results may vary with library versions.
+The [training script](training/demo_weights.py) used 48 generated families, six samples each, seed 3401 and seven CPU epochs. To train a separate copy run `python -B -m training.demo_weights my-demo.npz` outside published artifacts. The shipped loader checks the bundled file's SHA-256. The benchmark uses seed 3402 and 20 new enrolled families with five references and five queries each. Ten other families supply five unknown queries each. It ranks normalized family means using cosine similarity. Both tilted conditions reuse the same queries with alternating +10° and −10° rotation. We ran this on Linux with PyTorch 2.16.0+cpu. Results may vary with library versions.
+
+### Can the demo distinguish unfamiliar marks?
+
+For each condition we compared the best gallery score of 100 enrolled queries against the best score of 50 queries from ten families absent from the gallery. Open-set ROC-AUC measures their separation, giving ties half credit. A known query can score highly even if the wrong profile wins. These results do not set a decision threshold.
+
+| Condition | Shape AUC | CNN AUC |
+| --- | ---: | ---: |
+| Original | 0.9748 | 0.9960 |
+| Tilted 10°, extended edges | 0.6826 | 0.6596 |
+| Tilted 10°, white border | 0.4870 | 0.5154 |
+
+The same families recur across conditions. White borders bring both methods near chance. See the [raw validation procedure](STUDIO-NOTES.md#raw-validation-after-cleanup) for the separate private model.
 
 Run `Check-Release.cmd` on Windows to print the PyTorch version, run the unit suite, reproduce the benchmark and smoke-test the private checkpoint if available. The optional [held-out evaluation](START-HERE.md) requires separate test data and is never run automatically.
 
@@ -41,9 +53,11 @@ Run `Check-Release.cmd` on Windows to print the PyTorch version, run the unit su
 
 ## Google Lens mode
 
-Run `python -m pip install -r requirements-lens.txt` in your QuillPair Python environment, then `.\Start-Lens.cmd` on Windows. Chrome or Edge must be installed. This mode opens a separate editor without a vault, checkpoint or saved profile. Paste, drop or select an image. Drag a rectangle, review the preview and explicitly approve sharing it. Only then does the helper try to populate Google's image search upload control. Google receives the crop and connection information. The helper neither scrapes results nor saves them to Studio. Keep the editor open while viewing Google. Closing the editor also closes the results tab.
+Open `quillpair/lens.html` in Chrome or run `Start-Lens.cmd` to open the local editor in your default browser. No Playwright installation is needed for this path. Use a permitted public or fictional sample. Select the crop and review it. Right-click the preview in Chrome and choose **Search with Google Lens** if available. [Google's image search instructions](https://support.google.com/websearch/answer/1325808?hl=en) also explain manual upload. Google receives the shared crop and connection information. A similar image cannot prove authorship.
 
-Google may require consent or change its interface. In Chrome, right-click the preview and choose **Search with Google Lens** if available. Studio also offers this manual preview directly on Compare in online mode. Chrome's own Lens functionality is external to QuillPair. Review results on the source website. A similar image alone cannot establish who signed a document or who owns an account.
+**Optional experimental handoff** · Review [Google's terms](https://policies.google.com/terms?hl=en) and applicable machine-readable instructions before using automation. Only use it when permitted. Google restricts automated access that conflicts with these instructions. The helper uses a changing website interface and can fail without notice. It has no guarantee of authorization or availability.
+
+Install `python -m pip install -r requirements-lens.txt` and run `Start-Lens.cmd --automated` with Chrome or Edge. After approval, the helper tries to fill Google's upload control. Keep the editor open. Closing it closes the results tab. The helper does not scrape results or save them to Studio. If the page changes, use the manual option above. Do not bypass service restrictions.
 
 ## Try it in a minute
 
@@ -103,3 +117,8 @@ Tests use temporary data. The full personal workspace requires a trusted V2 chec
 ```powershell
 python -B -m quillpair.studio.server --checkpoint "C:\path\to\best_model.pt"
 ```
+
+
+### Interpreting test counts
+
+An earlier environment reported 75 passing entries out of 78. Two test modules could not load and the training-path test could not run without PyTorch. Each failed module can hide several individual tests. This was partial coverage. With torch absent, discovery now labels those entries as skipped. A broken installed torch still raises an error. The Windows release check requires torch and stops if the import fails. Install CPU torch using the setup above before claiming a complete model check. Local OCR also requires Tesseract.

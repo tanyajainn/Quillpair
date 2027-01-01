@@ -181,6 +181,9 @@ class Studio(unittest.TestCase):
             v.save(v.data, "second session")
 
     def test_training_path(self):
+        from importlib.util import find_spec
+        if find_spec("torch") is None:
+            self.skipTest("PyTorch missing. Training path unchecked.")
         from quillpair.models.siamese import SiameseNetwork
         import torch
 

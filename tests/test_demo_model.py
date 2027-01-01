@@ -3,9 +3,13 @@ from unittest import TestCase
 from unittest.mock import patch
 import json
 import numpy as np
+from importlib.util import find_spec
+from unittest import SkipTest
+if find_spec("torch") is None:
+    raise SkipTest("PyTorch missing. Install CPU torch and run Check-Release.cmd for full verification.")
 import torch
 from quillpair.studio.engine import Encoder
-from quillpair.evaluation.demo_benchmark import evaluate
+from quillpair.evaluation.demo_benchmark import evaluate, open_set
 
 
 class PublicModel(TestCase):
@@ -30,3 +34,11 @@ class PublicModel(TestCase):
         self.assertEqual(evaluate(x),dict(top1=100,top3=100,queries=100))
         x[:,5:]=np.roll(x[:,5:],1,axis=0)
         self.assertEqual(evaluate(x)['top1'],0)
+
+    def test_unseen_families_and_ties(self):
+        x = np.repeat(np.eye(30)[:,None,:], 10, axis=1)
+        self.assertEqual(open_set(x), dict(known=100, unknown=50, open_set_auc=1.0))
+        x[20:] = x[0]
+        self.assertEqual(open_set(x)["open_set_auc"], 0.5)
+        with self.assertRaises(ValueError):
+            open_set(x[:20])
