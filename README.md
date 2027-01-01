@@ -60,3 +60,9 @@ These results use the validation data that informed model selection and calibrat
 - Before updates, checkpoint tracked changes in Git and back up the vault separately. Review dependency changes, run `python -m pip check`, audit the installed environment with pip-audit and rerun tests. Keep private files out of commits.
 
 See [engineering notes](STUDIO-NOTES.md) for assumptions and limitations. [MIT license](LICENSE).
+
+## Studio 2.7
+
+[Try the security watch and personal card](START-HERE.md#security-watch). Seven passive HTTP decoys return 404. Activity counters reset on restart. Discover can compare up to 120 public records per collection, subject to availability. Self-declared links on the personal card are kept separate from public results.
+
+The dependency audit during development flagged Pillow 13.0.0 (CVE-2026-137940) with no listed fix at the time. Studio's upload route accepts PNG, JPEG and WebP. No use of the affected ImageMath operations was found in this checkout. Recheck dependencies before release.

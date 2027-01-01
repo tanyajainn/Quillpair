@@ -87,7 +87,7 @@ async function api(action, data = {}) {
       throw Error("The crop is too large. Select a smaller region.");
     throw Error((await r.json()).error);
   }
-  if (!["lock", "info"].includes(action)) {
+  if (!["lock", "info", "security"].includes(action)) {
     clearTimeout(timer);
     timer = setTimeout(lock, 600000);
   }
@@ -151,6 +151,9 @@ $("login").onsubmit = async (e) => {
 };
 function page(id) {
   current = id;
+  if (id === "activity") showAlerts();
+  if (id === "research") renderCard();
+  if (id !== "research") stopBatch = true;
   write("notice", "");
   ["eyeline", "title", "sub"].forEach((k, i) => write(k, pages[id][i]));
   document.querySelectorAll(".page").forEach((e) => (e.hidden = e.id !== id));
@@ -353,6 +356,7 @@ $("scan").onclick = async () => {
     });
     if (id !== generation) return;
     scan = result;
+    renderCard();
     clearPublic();
     write("picked", "Current crop: " + ($("doc").value || "Untitled"));
     $("sample").src = "data:image/png;base64," + scan.preview;
@@ -731,9 +735,61 @@ async function runCatalog(remote) {
 }
 $("demoCatalog").onclick = () => runCatalog(false);
 $("onlineCatalog").onclick = () => runCatalog(true);
+async function showAlerts() {
+  const data = await api("security");
+  const list = $("alerts");
+  list.replaceChildren();
+  const entries = Object.entries(data.alerts).sort((a,b) => b[1].last - a[1].last);
+  if (!entries.length) list.append(make("p","No alerts recorded this run."));
+  for (const [label,item] of entries) {
+    const line = row(list,"entry row spread");
+    line.append(make("b",label + " × " + item.count),
+      make("small",new Date(item.last * 1000).toLocaleString()));
+  }
+}
+$("watchRefresh").onclick = showAlerts;
+
+function renderCard() {
+  const size = state.card.count;
+  const matched = Boolean(scan && Object.keys(scan.personal).length);
+  $("cardFields").hidden = size > 0;
+  $("removeCard").hidden = !size;
+  $("saveCard").disabled = !scan || matched || size >= 5;
+  write("saveCard",size ? "Add current mark" : "Save my mark");
+  $("myMatch").hidden = !matched;
+  for (const id of ["myMatch", "cardStatus"]) {
+    const box = $(id);
+    box.replaceChildren();
+    if (matched) {
+      box.append(make("b","Saved copy · self-reported links"));
+      profiles(box,{profiles:scan.personal});
+    }
+  }
+  $("cardStatus").append(make("p",size + "/5 saved" +
+    (!scan ? " · Compare your own signature first." : size && !matched ? " · No exact repeat." : "")));
+}
+async function changeCard(remove) {
+  if (!confirm(remove ? "Delete all personal card marks and links from the active vault?" :
+    "This mark and the profile links are mine. Save this mark to my encrypted card?")) return;
+  const id = scan?.id;
+  const extra = remove ? {} : {candidate:id,linkedin:$("myLinkedin").value.trim(),github:$("myGithub").value.trim()};
+  state = await api(remove ? "card_remove" : "card_add",{...extra,confirmed:true,rev:state.rev});
+  $("myLinkedin").value = $("myGithub").value = "";
+  if (scan) scan.personal = {};
+  refresh();
+  renderCard();
+  if (!remove && scan?.id === id) $("cardStatus").append(make("small","Saved. Compare again to check your links."));
+}
+$("saveCard").onclick = () => changeCard(false);
+$("removeCard").onclick = () => changeCard(true);
+
+let stopBatch = false;
 let publicRun = 0, nextPage = 0;
 function clearPublic() {
   publicRun++;
+  stopBatch = true;
+  $("stopBatch").hidden = true;
+  $("batchSearch").disabled = !scan;
   nextPage = 0;
   $("onlineOK").checked = false;
   $("discover").disabled = !scan;
@@ -811,24 +867,38 @@ function presentPublic(data) {
   $("moreBar").hidden = false;
   $("nextBatch").hidden = !data.more;
 }
-async function findPublic(index) {
+async function findPublic(index, batch = false) {
   if (!scan || !$("onlineOK").checked) throw Error("Compare a crop and approve the collection request first.");
   const run = ++publicRun;
   const id = scan.id;
-  $("discover").disabled = $("nextBatch").disabled = true;
-  write("progress","Checking page " + (index+1) + " of public records. Your crop stays local…");
+  stopBatch = false;
+  $("stopBatch").hidden = !batch;
+  $("batchSearch").disabled = $("discover").disabled = $("nextBatch").disabled = true;
   try {
-    const data = await api("discover",{mode:$("scope").value,index,candidate:id,approved:true});
-    if (run === publicRun && scan?.id===id) presentPublic(data);
+    do {
+      write("progress","Checking page " + (index+1) + ". Your crop stays local…");
+      const data = await api("discover",{mode:$("scope").value,index,candidate:id,approved:true});
+      if (run !== publicRun || scan?.id !== id) return;
+      presentPublic(data);
+      index = data.page;
+      if (!batch || stopBatch || !data.more || index >= 10) break;
+      $("nextBatch").disabled = true;
+    } while (true);
   } catch(e) {
     if (run === publicRun) write("progress", "Search interrupted. " + e.message);
   } finally {
-    if (run === publicRun) $("discover").disabled = $("nextBatch").disabled = false;
+    if (run === publicRun) {
+      $("stopBatch").hidden = true;
+      $("batchSearch").disabled = $("discover").disabled = false;
+      $("nextBatch").disabled = nextPage === 0 || nextPage >= 10 || $("nextBatch").dataset.end === "yes";
+    }
   }
 }
 $("scope").onchange = $("clearHits").onclick = clearPublic;
 $("onlineOK").onchange = () => { if (!$("onlineOK").checked) clearPublic(); };
 $("discover").onclick = () => findPublic(0);
+$("batchSearch").onclick = () => findPublic(0,true);
+$("stopBatch").onclick = () => { stopBatch = true; };
 $("nextBatch").onclick = () => findPublic(nextPage);
 clearPublic();
 $("discoverLink").onclick = () => page("research");

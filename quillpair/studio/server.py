@@ -9,7 +9,7 @@ import webbrowser
 from flask import Flask, jsonify, request, send_from_directory
 from .engine import Encoder, compare, learn, read_image
 from .storage import Vault
-from .discovery import query_for, load_public, rank, BATCH, PAGES
+from .discovery import links, query_for, load_public, rank, BATCH, PAGES
 from .spatial import review
 from .research import ocr, tesseract, lookup, catalog, catalog_rows
 
@@ -69,6 +69,10 @@ def create_app(folder, encoder, token, host):
     def index():
         return send_from_directory(app.static_folder, "index.html")
 
+    def card_status(data):
+        card = data.get("card", {})
+        return {"count": len(card.get("prints", []))}
+
     def public():
         info, _ = learn(vault.data["groups"], vault.data["learning"])
         groups = deepcopy(vault.data["groups"])
@@ -76,7 +80,7 @@ def create_app(folder, encoder, token, host):
             for s in g["samples"]:
                 del s["vector"], s["fingerprint"]
         return dict(
-            groups=groups, events=vault.data["events"], learn=info, rev=vault.rev
+            card=card_status(vault.data), groups=groups, events=vault.data["events"], learn=info, rev=vault.rev
         )
 
     cache = {}
@@ -158,6 +162,7 @@ def create_app(folder, encoder, token, host):
                     try:
                         vault.unlock(d.get("password"), encoder.version)
                     except ValueError:
+                        browser.record("Unlock refused")
                         session["failures"] += 1
                         session["retry"] = time.monotonic() + min(
                             30, 2 ** min(5, session["failures"] - 1)
@@ -168,6 +173,9 @@ def create_app(folder, encoder, token, host):
                     session["candidate"] = None
                 if vault.data is None:
                     return jsonify(error="Vault locked."), 401
+                if action == "security":
+                    # Viewing counters must never extend an unlocked session.
+                    return jsonify(alerts=browser.alerts)
                 session["last"] = time.monotonic()
                 if action in ("unlock", "state"):
                     return jsonify(public())
@@ -210,7 +218,10 @@ def create_app(folder, encoder, token, host):
                     groups = vault.data["groups"]
                     _, head = learn(groups, vault.data["learning"])
                     rows = compare(groups, sample, head)
+                    card = vault.data.get("card", {})
+                    saved = sample["fingerprint"] in card.get("prints", [])
                     return jsonify(
+                        personal=links(card.get("linkedin"), card.get("github")) if saved else {},
                         decision=review(rows, groups, encoder.model is not None),
                         id=sample["id"],
                         preview=sample["preview"],
@@ -277,6 +288,29 @@ def create_app(folder, encoder, token, host):
                         raise ValueError("Source unavailable.")
                     g["sources"] = [i for i in refs if i["id"] != d["entry"]]
                     note = "Source removed from " + g["id"]
+                elif action in ("card_add", "card_remove"):
+                    if d.get("confirmed") is not True:
+                        raise ValueError("Confirm your personal card change.")
+                    if action == "card_remove":
+                        if not state.pop("card", None):
+                            raise ValueError("No personal card saved.")
+                        note = "Personal card removed"
+                    else:
+                        mark = session["candidate"]
+                        if not mark or d.get("candidate") != mark["id"]:
+                            raise ValueError("Compare your mark again.")
+                        card = state.get("card")
+                        if card is None:
+                            li = clean(d, "linkedin", 100)
+                            gh = clean(d, "github", 39)
+                            handles = links(li, gh)
+                            if not handles or len(handles) != bool(li) + bool(gh):
+                                raise ValueError("Use a LinkedIn slug or GitHub username, without a URL.")
+                            card = state["card"] = dict(linkedin=li, github=gh, prints=[])
+                        if len(card["prints"]) >= 5 or mark["fingerprint"] in card["prints"]:
+                            raise ValueError("Use a distinct mark. Maximum five per card.")
+                        card["prints"].append(mark["fingerprint"])
+                        note = "Personal card sample saved"
                 elif action == "learning":
                     state["learning"] = not state["learning"]
                     note = (
@@ -345,7 +379,8 @@ def create_app(folder, encoder, token, host):
                 if action in ("new", "edit", "link", "delete", "remove"):
                     note += " · " + g["id"]
                 vault.save(state, note)
-                session["candidate"] = None
+                if action not in ("card_add", "card_remove"):
+                    session["candidate"] = None
                 return jsonify(public())
             except ValueError as exc:
                 return jsonify(error=str(exc)), 400

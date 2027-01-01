@@ -58,7 +58,7 @@ class Encoder:
             if data["embedding_dim"] != 128 or data["epoch"] != 7:
                 raise ValueError("Expected the V2 epoch 7 checkpoint with 128 global features.")
             self.version = binding(hashlib.sha256(path.read_bytes()).hexdigest())
-            self.name = f"V2.6 · 4×8 spatial CNN / epoch {int(data['epoch'])}"
+            self.name = f"V2.7 · 4×8 spatial CNN / epoch {int(data['epoch'])}"
 
     def vector(self, pixels):
         if self.model is not None:

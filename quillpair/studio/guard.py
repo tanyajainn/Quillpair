@@ -5,8 +5,21 @@ import time
 from flask import session, request, jsonify
 
 
+# Virtual decoys only. Never create fake secrets or expose a filesystem path.
+DECOYS = {
+    "/.env": "Environment file",
+    "/.git/config": "Git configuration",
+    "/admin": "Admin panel",
+    "/collection.sqlite3": "Vault file",
+    "/backup.zip": "Backup archive",
+    "/api/export": "Bulk export",
+    "/api/admin": "Admin API",
+}
+
+
 class BrowserGuard:
     def __init__(self, token, host, mutex):
+        self.alerts = {}
         self.host = host
         self.ticket = token
         self.deadline = time.monotonic() + 120
@@ -32,11 +45,22 @@ class BrowserGuard:
         bucket.append(now)
         return True
 
+    def record(self, category):
+        # Categories are fixed by the server. Space use is independent of traffic.
+        with self.mutex:
+            item = self.alerts.setdefault(category, {"count": 0})
+            item["count"] = min(999999, item["count"] + 1)
+            item["last"] = int(time.time())
+
     def check(self):
-        if request.path != "/" and not request.path.startswith("/api/") and not request.path.startswith("/static/"):
-            return "Not found", 404
         if request.host != self.host:
             return "Invalid host", 403
+        decoy = DECOYS.get(request.path.rstrip("/").lower())
+        if decoy:
+            self.record(decoy)
+            return "Not found", 404
+        if request.path != "/" and not request.path.startswith("/api/") and not request.path.startswith("/static/"):
+            return "Not found", 404
         if not request.path.startswith("/api/"):
             return
         if request.method != "POST" or request.headers.get("Origin") != "http://" + self.host or not request.is_json:
@@ -48,6 +72,7 @@ class BrowserGuard:
                 given = request.headers.get("X-QuillPair","")
                 if (action not in ("info","unlock") or not self.ticket or now > self.deadline or
                         not secrets.compare_digest(given.encode(),self.ticket.encode())):
+                    self.record("Session refused")
                     return jsonify(error="Restart Studio to open an authorized browser."), 403
                 self.ticket = None
                 self.rotate()
@@ -60,6 +85,7 @@ class BrowserGuard:
             elif action == "unlock":
                 allowed = allowed and self.limit("unlock", 8, now)
             if not allowed:
+                self.record("Rate limit")
                 return jsonify(error="Request limit reached. Wait one minute."), 429, {"Retry-After":"60"}
         if request.content_length is None:
             return jsonify(error="Content length required."), 411

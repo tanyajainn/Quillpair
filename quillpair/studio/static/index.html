@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>QuillPair Studio 2.6</title>
+    <title>QuillPair Studio 2.7</title>
     <link rel="stylesheet" href="/static/app.css" />
     <script defer src="/static/app.js"></script>
   </head>
@@ -28,7 +28,7 @@
             evidence behind each link.
           </p>
         </div>
-        <small>LOCAL WORKSPACE &nbsp; / &nbsp; 2.6</small>
+        <small>LOCAL WORKSPACE &nbsp; / &nbsp; 2.7</small>
       </div>
       <div class="unlock">
         <form id="login">
@@ -137,6 +137,7 @@
               <div class="preview">
                 <img id="sample" alt="Selected signature" />
               </div>
+              <div id="myMatch" hidden></div>
               <div id="verdict" aria-live="polite"></div>
               <div class="row">
                 <button class="main" id="create">New profile</button
@@ -188,6 +189,8 @@
                 </label>
                 <label class="check"><input id="onlineOK" type="checkbox"/>I have permission to compare this image. Wikimedia receives the collection request and my IP address.</label>
                 <button class="main wide" id="discover">Search public references →</button>
+                <button class="wide" id="batchSearch">Compare up to 10 pages</button>
+                <button class="wide" hidden id="stopBatch">Stop after current page</button>
                 <small>12 records per page · up to 10 pages per collection. Pages are independent of your image. No web-wide search.</small>
               </div>
             </div>
@@ -197,6 +200,20 @@
               <button id="nextBatch">Compare next 12</button>
               <button class="soft" id="clearHits">Clear results</button>
             </div>
+          </article>
+          <article class="catalog">
+            <h3>My profile card</h3>
+            <p>Save up to five of your own marks. An exact normalized repeat shows your links here and in Compare. Anyone with this unlocked vault can use the card.</p>
+            <div id="cardFields">
+              <label>LinkedIn slug<input id="myLinkedin" maxlength="100" autocomplete="off" placeholder="The part after /in/" /></label>
+              <label>GitHub username<input id="myGithub" maxlength="39" autocomplete="off" placeholder="Username only" /></label>
+            </div>
+            <div id="cardStatus" role="status"></div>
+            <div class="row">
+              <button id="saveCard" class="main">Save my mark</button>
+              <button id="removeCard" hidden>Delete card</button>
+            </div>
+            <small>Local and encrypted. No account verification or upload. Delete and recreate to change links.</small>
           </article>
           <article class="catalog">
             <h3>Authorized catalogs</h3>
@@ -294,6 +311,12 @@
             </p>
           </article>
           <article>
+            <div class="row spread">
+              <h3>Security watch</h3><button class="soft" id="watchRefresh">Refresh</button>
+            </div>
+            <small>Since launch · local time · a request alone cannot prove an intrusion.</small>
+            <div id="alerts" role="status"></div>
+            <hr />
             <h3>Recent changes</h3>
             <small>Last 100 vault changes · local time</small>
             <div id="events"></div>
