@@ -25,8 +25,8 @@ const preview = (parent, data) => {
   i.alt = "Normalized ink";
   parent.append(i);
 };
-let token = location.hash.slice(1) || sessionStorage.getItem("launch");
-if (token) sessionStorage.setItem("launch", token);
+let token = location.hash.slice(1);
+sessionStorage.removeItem("launch");
 history.replaceState(null, "", "/");
 let state,
   info,
@@ -82,7 +82,7 @@ async function api(action, data = {}) {
   }
   if (!r.ok) {
     if (r.status === 403)
-      throw Error("Use the private link from the QuillPair terminal.");
+      throw Error("Restart Studio and use the browser it opens.");
     if (r.status === 413)
       throw Error("The crop is too large. Select a smaller region.");
     throw Error((await r.json()).error);
@@ -103,6 +103,7 @@ async function lock() {
 $("lock").onclick = lock;
 async function init() {
   info = await api("info");
+  token = "";
   write(
     "gateTitle",
     info.exists ? "Unlock your vault" : "Create a local vault",

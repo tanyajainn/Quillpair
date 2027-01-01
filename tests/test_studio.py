@@ -132,10 +132,11 @@ class Studio(unittest.TestCase):
     def test_remote_approval(self, get):
         self.post("lookup", 400, query="Oxford", lang="en")
         get.assert_not_called()
-        get.return_value.status_code = 200
-        get.return_value.json.return_value = {
+        reply = get.return_value.__enter__.return_value
+        reply.status_code = 200
+        reply.iter_content.return_value = [json.dumps({
             "query": {"pages": {"1": {"title": "Oxford"}}}
-        }
+        }).encode()]
         results = self.post("lookup", approved=True, query="Oxford", lang="en")[
             "results"
         ]

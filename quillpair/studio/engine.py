@@ -21,13 +21,13 @@ def read_image(encoded):
             io.BytesIO(base64.b64decode(encoded, validate=True)),
             formats=("PNG", "JPEG", "WEBP"),
         ) as im:
-            if im.width * im.height > 8_000_000 or getattr(im, "n_frames", 1) != 1:
-                raise ValueError("Choose a single frame under 8 megapixels.")
+            if max(im.size) > 8192 or im.width * im.height > 8_000_000 or getattr(im, "n_frames", 1) != 1:
+                raise ValueError("Choose a single frame up to 8 megapixels and 8192 pixels per side.")
             im = ImageOps.exif_transpose(im).convert("RGBA")
             paper = Image.new("RGB", im.size, "white")
             paper.paste(im, mask=im.getchannel("A"))
             return paper
-    except (OSError, UnidentifiedImageError, Image.DecompressionBombError) as e:
+    except (OSError, SyntaxError, OverflowError, UnidentifiedImageError, Image.DecompressionBombError) as e:
         raise ValueError("Unreadable or oversized image.") from e
 
 

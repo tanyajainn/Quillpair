@@ -40,19 +40,16 @@ def create_app(folder, encoder, token, host):
 
     app.expire = expire
 
-    @app.before_request
-    def guard():
-        if request.host != host:
-            return "Invalid host", 403
-        if request.path.startswith("/api/"):
-            if (
-                request.headers.get("Origin") != "http://" + host
-                or not secrets.compare_digest(
-                    request.headers.get("X-QuillPair", "").encode(), token.encode()
-                )
-                or not request.is_json
-            ):
-                return "Forbidden", 403
+    from .guard import BrowserGuard
+    app.config.update(
+        SECRET_KEY=secrets.token_bytes(32),
+        SESSION_COOKIE_NAME="quillpair_session",
+        SESSION_COOKIE_PATH="/api/",
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Strict",
+    )
+    browser = BrowserGuard(token, host, mutex)
+    app.before_request(browser.check)
 
     @app.after_request
     def secure(resp):
@@ -97,6 +94,8 @@ def create_app(folder, encoder, token, host):
         except ValueError as exc:
             return jsonify(error=str(exc)),400
         with mutex:
+            if not browser.current():
+                return jsonify(error="Session changed."), 403
             expire()
             if vault.data is None:
                 return jsonify(error="Vault locked."),401
@@ -137,6 +136,8 @@ def create_app(folder, encoder, token, host):
         if not isinstance(d, dict):
             return jsonify(error="Expected an object."), 400
         with mutex:
+            if not browser.current():
+                return jsonify(error="Session changed."), 403
             expire()
             try:
                 if action == "info":
@@ -147,6 +148,7 @@ def create_app(folder, encoder, token, host):
                     )
                 if action == "lock":
                     lock()
+                    browser.rotate()
                     return jsonify(ok=True)
                 if action == "unlock":
                     if time.monotonic() < session["retry"]:
@@ -161,6 +163,7 @@ def create_app(folder, encoder, token, host):
                             30, 2 ** min(5, session["failures"] - 1)
                         )
                         raise
+                    browser.rotate()
                     session["failures"] = 0
                     session["candidate"] = None
                 if vault.data is None:
@@ -355,7 +358,6 @@ def main():
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", type=Path, required=True)
-    parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
     home = Path.home() / "QuillPairData"
     checkpoint = args.checkpoint
@@ -383,10 +385,9 @@ def main():
     threading.Thread(target=timer, daemon=True).start()
     url = "http://" + host + "/#" + token
     print("QuillPair |", encoder.name, "| vault:", folder)
-    print("Private launch link (keep private):", url, flush=True)
     print("Use Ctrl+C to stop.")
-    if not args.no_browser:
-        webbrowser.open(url)
+    if not webbrowser.open(url):
+        raise SystemExit("Set your default browser and restart Studio.")
     server.run()
 
 

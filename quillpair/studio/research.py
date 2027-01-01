@@ -1,6 +1,8 @@
 """Optional text-only public context search. No image upload."""
 
 import io
+import json
+import time
 import os
 from pathlib import Path
 import shutil
@@ -37,7 +39,7 @@ def ocr(image):
             [exe, "stdin", "stdout", "--psm", "6"],
             input=buf.getvalue(),
             capture_output=True,
-            env={**os.environ, "OMP_THREAD_LIMIT": "1"},
+            env={**{k: os.environ[k] for k in ("SystemRoot", "PATH", "TEMP", "TMP", "TESSDATA_PREFIX") if k in os.environ}, "OMP_THREAD_LIMIT": "1"},
             timeout=20,
             check=True,
         )
@@ -68,7 +70,8 @@ def lookup(query, lang):
         raise ValueError("Enter a public organization or place, 2-100 characters.")
     host = f"https://{lang}.wikipedia.org"
     try:
-        res = requests.get(
+        started = time.monotonic()
+        with requests.get(
             host + "/w/api.php",
             params=dict(
                 action="query",
@@ -82,15 +85,20 @@ def lookup(query, lang):
                 exchars=260,
                 exlimit=5,
             ),
-            timeout=(3, 7),
+            stream=True, timeout=(3, 7),
             allow_redirects=False,
             headers={
                 "User-Agent": "QuillPairResearch/0.3 (https://github.com/tanyajainn/Quillpair)"
             },
-        )
-        if res.status_code != 200:
-            raise ValueError()
-        data = res.json()
+        ) as res:
+            if res.status_code != 200:
+                raise ValueError()
+            buf = bytearray()
+            for part in res.iter_content(16384):
+                if len(buf) + len(part) > 524288 or time.monotonic() - started > 15:
+                    raise ValueError()
+                buf.extend(part)
+            data = json.loads(buf)
         if "error" in data:
             raise ValueError()
         pages = sorted(
@@ -105,7 +113,7 @@ def lookup(query, lang):
             )
             for p in pages
         ]
-    except (ValueError, requests.RequestException, KeyError, AttributeError) as e:
+    except (ValueError, requests.RequestException, KeyError, AttributeError, TypeError, RecursionError) as e:
         raise ValueError(
             "Wikipedia unavailable. Try the browser search link or work offline."
         ) from e
@@ -114,7 +122,6 @@ def lookup(query, lang):
 def catalog(url):
     """Fetch one reviewed, fixed-host catalog. Never dereference its contents."""
     import re
-    import json
 
     if not re.fullmatch(
         r"https://raw\.githubusercontent\.com/[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_-]+/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.json",
@@ -124,13 +131,14 @@ def catalog(url):
             "Use a raw.githubusercontent.com JSON URL with a simple branch or commit."
         )
     try:
+        started = time.monotonic()
         with requests.get(url, stream=True, timeout=(3, 8), allow_redirects=False) as r:
             if r.status_code != 200:
                 raise ValueError()
             buf = bytearray()
             for part in r.iter_content(16384):
                 buf.extend(part)
-                if len(buf) > 1_000_000:
+                if len(buf) > 1_000_000 or time.monotonic() - started > 15:
                     raise ValueError()
             return json.loads(buf)
     except (ValueError, requests.RequestException, RecursionError) as e:
