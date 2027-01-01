@@ -25,8 +25,8 @@ const preview = (parent, data) => {
   i.alt = "Normalized ink";
   parent.append(i);
 };
-let token = location.hash.slice(1) || sessionStorage.getItem("launch");
-if (token) sessionStorage.setItem("launch", token);
+let token = location.hash.slice(1);
+sessionStorage.removeItem("launch");
 history.replaceState(null, "", "/");
 let state,
   info,
@@ -81,13 +81,15 @@ async function api(action, data = {}) {
     throw Error("Session expired.");
   }
   if (!r.ok) {
-    if (r.status === 403)
-      throw Error("Use the private link from the QuillPair terminal.");
+    if (r.status === 403) {
+      const message = await r.json().catch(() => ({}));
+      throw Error(message.error || "Access refused. Check the launch mode and browser session.");
+    }
     if (r.status === 413)
       throw Error("The crop is too large. Select a smaller region.");
     throw Error((await r.json()).error);
   }
-  if (!["lock", "info"].includes(action)) {
+  if (!["lock", "info", "security"].includes(action)) {
     clearTimeout(timer);
     timer = setTimeout(lock, 600000);
   }
@@ -103,6 +105,14 @@ async function lock() {
 $("lock").onclick = lock;
 async function init() {
   info = await api("info");
+  token = "";
+  $("geminiBox").hidden = !info.gemini;
+  $("networkHint").hidden = info.online;
+  if (!info.online) {
+    for (const id of ["searchNow","onlineOK","search","web","onlineCatalog","catalogConsent","url"])
+      $(id).disabled = true;
+    $("lensOK").disabled = true;
+  }
   write(
     "gateTitle",
     info.exists ? "Unlock your vault" : "Create a local vault",
@@ -150,6 +160,10 @@ $("login").onsubmit = async (e) => {
 };
 function page(id) {
   current = id;
+  if (id === "activity") showAlerts();
+  if (id === "library") renderCard();
+  resetLens();
+  if (id !== "research") stopBatch = true;
   write("notice", "");
   ["eyeline", "title", "sub"].forEach((k, i) => write(k, pages[id][i]));
   document.querySelectorAll(".page").forEach((e) => (e.hidden = e.id !== id));
@@ -352,6 +366,7 @@ $("scan").onclick = async () => {
     });
     if (id !== generation) return;
     scan = result;
+    renderCard();
     clearPublic();
     write("picked", "Current crop: " + ($("doc").value || "Untitled"));
     $("sample").src = "data:image/png;base64," + scan.preview;
@@ -382,6 +397,10 @@ $("scan").onclick = async () => {
     }
     if (same) {
       const group = state.groups.find(g => g.id === scan.rows[0].id);
+      panel.append(make("b",group.name),make("p",[group.org,group.role,group.place].filter(Boolean).join(" · ")));
+      if (Object.keys(group.profiles || {}).length) profiles(panel,group);
+      const seen = group.samples.flatMap(x => [x,...(x.seen || [])]).sort((a,b)=>b.date.localeCompare(a.date));
+      panel.append(make("small","Last seen in " + seen[0].doc + " · " + new Date(seen[0].date).toLocaleString()));
       button(panel, "Log repeat in " + group.id, () => {
         if (confirm("Record this document and time without adding another training example?"))
           return mutate("sighting", {candidate: scan.id, group:group.id, confirmed:true});
@@ -463,7 +482,7 @@ function form(g = null) {
   write("editTitle", g ? "Edit " + g.id : "Create profile");
   $("profile").reset();
   $("person").value = g?.kind === "person" ? g.name : "";
-  for (let k of ["org", "role", "place", "notes"]) $(k).value = g?.[k] || "";
+  for (let k of ["org", "role", "place", "notes", "linkedin", "github"]) $(k).value = g?.[k] || "";
   $("editor").showModal();
 }
 $("create").onclick = () => form();
@@ -472,7 +491,7 @@ $("profile").onsubmit = async (e) => {
   e.preventDefault();
   const fields = { name: $("person").value.trim(), confirmed: true };
   if (!fields.name) return;
-  for (let k of ["org", "role", "place", "notes"]) fields[k] = $(k).value;
+  for (let k of ["org", "role", "place", "notes", "linkedin", "github"]) fields[k] = $(k).value;
   $("save").disabled = true;
   try {
     await mutate(edit ? "edit" : "new", {
@@ -527,6 +546,9 @@ function cards() {
       make("h3", g.name),
       make("p", [g.role, g.org, g.place].filter(Boolean).join(" · ")),
     );
+    if (Object.keys(g.profiles || {}).length) profiles(box,g);
+    if (g.kind === "person") box.append(make("small",g.samples.length >= 5 ? "Five-reference target reached" :
+      (5-g.samples.length) + " more distinct marks for the experimental review rule"));
     if (g.notes) box.append(make("p", g.notes));
     const dates = g.samples.flatMap(s => [s.date, ...(s.seen || []).map(r => r.date)]).sort();
     box.append(make("small", "First seen " + new Date(dates[0]).toLocaleDateString() +
@@ -534,11 +556,25 @@ function cards() {
     for (const source of g.sources || []) {
       const line = row(box,"row spread");
       const ref = make("a", "Context · " + source.title + " ↗");
-      ref.href = source.url;
+      if (info.online) ref.href = source.url;
       ref.target = "_blank";
       ref.rel = "noopener noreferrer";
       line.append(ref);
       button(line,"Remove source", () => mutate("uncite",{group:g.id,entry:source.id,confirmed:true}),"soft");
+    }
+    if (g.kind === "unknown" && state.groups.some(x=>x.kind==="person")) {
+      const bar = row(box,"row entry");
+      const pick = make("select","");
+      pick.setAttribute("aria-label","Resolve "+g.id);
+      pick.add(new Option("Choose an existing profile",""));
+      for (const x of state.groups.filter(x=>x.kind==="person"))
+        pick.add(new Option(x.name+" · "+x.id,x.id));
+      bar.append(pick);
+      button(bar,"Resolve group",async () => {
+        if (!pick.value) throw Error("Select a profile first.");
+        if (confirm("Independently verified every mark? Move "+g.samples.length+" samples, sightings and sources from "+g.id+" to "+pick.selectedOptions[0].text+" and refit local learning?"))
+          await mutate("resolve",{group:g.id,target:pick.value,confirmed:true});
+      },"soft");
     }
     let actions = row(box);
     button(actions, g.kind === "person" ? "Edit" : "Assign identity", () =>
@@ -597,7 +633,7 @@ function refresh() {
       (n === 1 ? " profile · " : " profiles · ") +
       (state.groups.length - n) +
       (state.groups.length-n === 1 ? " unknown · " : " unknowns · ") +
-      info.engine,
+      info.engine + (info.online ? " · Online" : " · Offline"),
   );
   write("count", state.groups.length + (state.groups.length === 1 ? " group" : " groups"));
   cards();
@@ -653,6 +689,28 @@ $("read").onclick = async () => {
 };
 $("query").oninput = $("lang").onchange = () => {
   $("approved").checked = false;
+  $("terms").replaceChildren();
+};
+$("suggest").onclick = async () => {
+  const q = $("query").value.trim();
+  if (!q || !confirm("Send this public organization or place to Gemini? Google may use the text. No personal details.\n\n" + q)) return;
+  const box = $("terms");
+  box.replaceChildren();
+  $("suggest").disabled = true;
+  try {
+    const result = await api("suggest", {query:q, approved:true});
+    if (q !== $("query").value.trim()) return;
+    box.append(make("p","Unverified ideas · " + result.remaining + " attempts left"));
+    for (const term of result.terms) {
+      button(box,term,() => {
+        $("query").value = term;
+        $("query").oninput();
+        $("query").focus();
+      },"soft");
+    }
+  } finally {
+    $("suggest").disabled = false;
+  }
 };
 function query() {
   let q = $("query").value.trim();
@@ -730,12 +788,95 @@ async function runCatalog(remote) {
 }
 $("demoCatalog").onclick = () => runCatalog(false);
 $("onlineCatalog").onclick = () => runCatalog(true);
+async function showAlerts() {
+  const data = await api("security");
+  const list = $("alerts");
+  list.replaceChildren();
+  const entries = Object.entries(data.alerts).sort((a,b) => b[1].last - a[1].last);
+  if (!entries.length) list.append(make("p","No alerts recorded this run."));
+  for (const [label,item] of entries) {
+    const line = row(list,"entry row spread");
+    line.append(make("b",label + " × " + item.count),
+      make("small",new Date(item.last * 1000).toLocaleString()));
+  }
+}
+$("watchRefresh").onclick = showAlerts;
+
+function renderCard() {
+  const size = state.card.count;
+  const matched = Boolean(scan && Object.keys(scan.personal).length);
+  $("cardFields").hidden = size > 0;
+  $("removeCard").hidden = !size;
+  $("saveCard").disabled = !scan || matched || size >= 5;
+  write("saveCard",size ? "Add current mark" : "Save my mark");
+  $("myMatch").hidden = !matched;
+  for (const id of ["myMatch", "cardStatus"]) {
+    const box = $(id);
+    box.replaceChildren();
+    if (matched) {
+      box.append(make("b","Saved copy · self-reported links"));
+      profiles(box,{profiles:scan.personal});
+    }
+  }
+  $("cardStatus").append(make("p",size + "/5 saved" +
+    (!scan ? " · Compare your own signature first." : size && !matched ? " · No exact repeat." : "")));
+}
+async function changeCard(remove) {
+  if (!confirm(remove ? "Delete all personal card marks and links from the active vault?" :
+    "This mark and the profile links are mine. Save this mark to my encrypted card?")) return;
+  const id = scan?.id;
+  const extra = remove ? {} : {candidate:id,linkedin:$("myLinkedin").value.trim(),github:$("myGithub").value.trim()};
+  state = await api(remove ? "card_remove" : "card_add",{...extra,confirmed:true,rev:state.rev});
+  $("myLinkedin").value = $("myGithub").value = "";
+  if (scan) scan.personal = {};
+  refresh();
+  renderCard();
+  if (!remove && scan?.id === id) $("cardStatus").append(make("small","Saved. Compare again to check your links."));
+}
+$("saveCard").onclick = () => changeCard(false);
+$("removeCard").onclick = () => changeCard(true);
+
+let stopBatch = false;
 let publicRun = 0, nextPage = 0;
+function resetLens() {
+  $("lensOK").checked = false;
+  $("savePreview").disabled = $("openLens").disabled = true;
+  $("lensPanel").hidden = !scan;
+  if (scan) $("lensPreview").src = "data:image/png;base64," + scan.preview;
+  else $("lensPreview").removeAttribute("src");
+}
+$("lensOK").onchange = () => {
+  $("savePreview").disabled = $("openLens").disabled = !scan || !$("lensOK").checked;
+};
+$("savePreview").onclick = () => {
+  if (!scan || !$("lensOK").checked) return;
+  const link = document.createElement("a");
+  link.download = "quillpair-preview.png";
+  link.href = "data:image/png;base64," + scan.preview;
+  link.click();
+};
+$("openLens").onclick = () => {
+  if (scan && $("lensOK").checked)
+    window.open("https://images.google.com/", "_blank", "noopener,noreferrer");
+};
+$("searchNow").onclick = async () => {
+  if (!scan || $("batchSearch").disabled) return;
+  if (!confirm("Request up to 10 pages of Wikimedia records with public profile links? Wikimedia sees your IP and the collection request. Your image stays local.")) return;
+  $("scope").value = "profiles";
+  clearPublic();
+  page("research");
+  $("onlineOK").checked = true;
+  await findPublic(0, true);
+};
 function clearPublic() {
+  resetLens();
   publicRun++;
+  stopBatch = true;
+  $("stopBatch").hidden = true;
+  $("batchSearch").disabled = !scan || !info?.online;
   nextPage = 0;
   $("onlineOK").checked = false;
-  $("discover").disabled = !scan;
+  $("discover").disabled = !scan || !info?.online;
   $("nextBatch").disabled = false;
   $("moreBar").hidden = true;
   $("evidence").replaceChildren();
@@ -746,6 +887,10 @@ function clearPublic() {
   else $("localPreview").removeAttribute("src");
 }
 function external(parent, label, url) {
+  if (!info.online) {
+    parent.append(make("small",label+" · "+url));
+    return;
+  }
   const link = make("a", label + " ↗");
   link.href = url;
   link.target = "_blank";
@@ -810,24 +955,38 @@ function presentPublic(data) {
   $("moreBar").hidden = false;
   $("nextBatch").hidden = !data.more;
 }
-async function findPublic(index) {
+async function findPublic(index, batch = false) {
   if (!scan || !$("onlineOK").checked) throw Error("Compare a crop and approve the collection request first.");
   const run = ++publicRun;
   const id = scan.id;
-  $("discover").disabled = $("nextBatch").disabled = true;
-  write("progress","Checking page " + (index+1) + " of public records. Your crop stays local…");
+  stopBatch = false;
+  $("stopBatch").hidden = !batch;
+  $("batchSearch").disabled = $("discover").disabled = $("nextBatch").disabled = true;
   try {
-    const data = await api("discover",{mode:$("scope").value,index,candidate:id,approved:true});
-    if (run === publicRun && scan?.id===id) presentPublic(data);
+    do {
+      write("progress","Checking page " + (index+1) + ". Your crop stays local…");
+      const data = await api("discover",{mode:$("scope").value,index,candidate:id,approved:true});
+      if (run !== publicRun || scan?.id !== id) return;
+      presentPublic(data);
+      index = data.page;
+      if (!batch || stopBatch || !data.more || index >= 10) break;
+      $("nextBatch").disabled = true;
+    } while (true);
   } catch(e) {
     if (run === publicRun) write("progress", "Search interrupted. " + e.message);
   } finally {
-    if (run === publicRun) $("discover").disabled = $("nextBatch").disabled = false;
+    if (run === publicRun) {
+      $("stopBatch").hidden = true;
+      $("batchSearch").disabled = $("discover").disabled = false;
+      $("nextBatch").disabled = nextPage === 0 || nextPage >= 10 || $("nextBatch").dataset.end === "yes";
+    }
   }
 }
 $("scope").onchange = $("clearHits").onclick = clearPublic;
 $("onlineOK").onchange = () => { if (!$("onlineOK").checked) clearPublic(); };
 $("discover").onclick = () => findPublic(0);
+$("batchSearch").onclick = () => findPublic(0,true);
+$("stopBatch").onclick = () => { stopBatch = true; };
 $("nextBatch").onclick = () => findPublic(nextPage);
 clearPublic();
 $("discoverLink").onclick = () => page("research");

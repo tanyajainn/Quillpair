@@ -1,44 +1,39 @@
-# QuillPair Studio 0.3
+# QuillPair Studio 3.0 · Start here
 
-An experimental local workspace for comparing permitted signature samples and keeping track of human-reviewed links. This snapshot builds on tanyajainn/Quillpair at ee26c56. Your repository and saved model are untouched.
+A single-user Windows companion for reviewing permitted signature images. This launcher uses your existing Python environment, V2 weights and encrypted Studio vault. Stop the old server before starting another. Back up the closed vault directory and its matching model separately before making changes. Never put either in Git.
 
-## Start on Tanya's laptop
+## Start
 
-1. Extract the entire ZIP to a fresh folder under Development. Keep the existing repository and QuillPairData as they are.
-2. Double-click Start-QuillPair.cmd. It uses your existing quillpair virtual environment. It installs the extra packages from requirements-studio.txt into that environment if imports are missing. Initial package installation requires internet. Keep the terminal open.
-3. Look for **Siamese CNN / epoch 7**. The launcher looks for the specific run 20261230_035558 under your home folder in QuillPairData/checkpoints. It opens a separate shape-only sandbox if that checkpoint is missing. If the browser does not open, use the private URL printed by the launcher. Never share the URL.
-4. Choose a unique passphrase of at least 12 characters. Use a password manager. There is no recovery. Keep one tab open. Lock the vault before walking away. Exit with Ctrl+C in the terminal.
+From this directory in PowerShell choose one command.
 
-## First walkthrough
+| Command | Behavior |
+| --- | --- |
+| ` .\Start-QuillPair.cmd ` | Offline. Local comparison, learning, bundled catalog and security watch. |
+| ` .\Start-QuillPair.cmd online ` | Allow approved Wikimedia, public text and catalog requests. No API key. |
+| ` .\Start-QuillPair.cmd gemini ` | Online with optional text suggestions. See GEMINI.md for limits. |
 
-1. In Compare, click A1, Compare signature, Save unknown. This creates an anonymous group. No names are required.
-2. Select Compare again, A2, Compare signature. The comparison shows cosine similarity against the group average alongside the nearest saved image. A1 and A2 are intentionally related generated drawings. Confirm the link for this demonstration. Use independent evidence for real assignments.
-3. In Collection, expand View document links. Assign a fictional name such as Sky Quinn, organization and location. Lock and reopen to see persistence. Remove a sample to undo a mistaken link. Delete a group to remove its active record.
-4. Compare B1. Choose New profile to enroll a different alias. Never infer identity from a high score. Selecting a candidate makes no change until you confirm.
-5. To use your own permitted image, choose a file or drop one on the canvas. Drag a tight rectangle over one mark. On a whole page, selecting a region is essential. The raw image is decoded in your browser. Only the chosen crop goes to the loopback app. Reset clears the current comparison.
-6. Research works in two modes. To test retrieval, compare the included examples/test_signature.png and select Research then Try local demo. One catalog entry repeats that mark. The catalog is external to the personal vault. For public context, crop an institution heading and use Read selected text locally. Tesseract with English data is optional and must be on PATH or in the usual Program Files directory. If absent, enter a public organization or place manually. Copy only a public clue into the exact-text field and approve it. A Google results tab or Wikipedia search contacts that provider. Do not include personal details. You can manually save a verified source URL in Notes.
-7. Learning & log shows the internal comparison between a profile centroid and an optional local ridge classifier. Two named profiles with at least three distinct confirmed marks each enable the check. A cold start with fewer examples uses the group averages. Scores are not calibrated probabilities.
+The launcher uses the existing Python 3.11 environment at `%USERPROFILE%\.venvs\quillpair` and the trusted local model at `%USERPROFILE%\QuillPairData\v2\checkpoints\20261230_232937\best_model.pt`. No weights, passwords or personal examples ship here. Start checks 4,224 features and a temporary vault before opening a browser. The real vault directory under QuillPairData/studio-v25 depends on your checkpoint and feature recipe. A previous encrypted revision can retain deleted data. Keep your original passphrase.
 
-## Run from PowerShell
+## Try all three workflows
 
-With the existing environment active and the extracted folder as the working directory, the equivalent commands are
+1. **A · Compare.** Select A1, Compare signature, New profile. Add a fictional name and optionally a LinkedIn slug or GitHub username. Confirm. Compare A1 again for a normalized repeat with the saved details. Handles are entered by you and never validated as account ownership. Multiple independently confirmed marks can be linked to the same record. The optional personal card in Collection is separate.
+2. **B · Discover.** In online mode compare a permitted mark and choose Search public references. Approve the collection request once. No enrollment is required. The public pages are downloaded independently of the crop and ranked locally. Stop after current page halts the batch. For just 12 records choose More search options, approve and select Search public references. A batch requests up to 120 records. Only usable thumbnails count. Open Review public record for sources and any listed links. A source can be saved to a chosen group for review. Links describe the reference. Similarity cannot establish authorship. A fictional sample can still produce a list of unrelated candidates.
+3. **C · Memory.** Compare A2 and Save unknown. Compare it again to log a sighting without duplicating a training example. Under Collection, choose an existing profile and Resolve group only after verifying every sample. The profile receives the distinct samples, sighting history and any new source URLs. The old group is removed. Separate moves an individual mark and its sightings back into a new anonymous group. Source citations remain on the profile and can be removed separately. For mixed groups, separate the mismatched samples first.
 
-~~~powershell
-python -m pip install -r requirements-studio.txt
-python -B -m unittest discover -s tests -v
-python -B -m quillpair.studio.server --checkpoint "$HOME\QuillPairData\checkpoints\20261230_035558\best_model.pt"
-~~~
+Learning & log shows when an optional ranking model beats the centroid baseline in an internal comparison. It needs at least two named profiles with three distinct examples each. It refits from confirmed marks locally. It does not retrain the CNN, use unknowns as labels or learn from online suggestions. Five marks per group support the experimental review rule. No score authenticates a person or detects forgeries.
 
-For the shape-only sandbox, omit --checkpoint. The local server binds to 127.0.0.1 port 48731. Stop an earlier instance before starting another. A clean Python environment also needs requirements.txt. Install torch separately for CNN inference. Training and existing evaluation scripts require PyTorch, scikit-learn and matplotlib. The original evaluation script targets one specific run.
+## Boundaries and testing
 
-## Integrate with the existing checkout
+The local server listens only at 127.0.0.1:48731. Do not expose it through a public tunnel. Use one trusted browser profile. Lock on exit and stop the process with Ctrl+C. The passive decoys count selected HTTP requests in memory during the current run. They do not monitor filesystem access.
 
-After trying the standalone build, copy only the following new paths into the same relative locations in the existing checkout. Review for conflicts first. No source replacement is required.
+The Wikimedia service sees your IP and public collection request. Text search sends the approved query. Optional external websites have separate privacy terms. An exported preview is unencrypted outside the vault. Do not upload private signatures or documents. Ordinary online mode needs no paid service. Online availability, coverage and results vary. A network error leaves local comparison available.
 
-- quillpair/studio/ including static assets and demo.json
-- tests/test_studio.py
-- requirements-studio.txt
-- Start-QuillPair.cmd
-- START-HERE.md and STUDIO-NOTES.md
+Run the tests from this directory with the QuillPair virtual environment active.
 
-Run the unit tests again. Never add the SQLite vault, passphrases, checkpoints, raw documents or private catalog data to Git. The provided example files contain synthetic marks only.
+    python -B -m unittest discover -s tests
+
+Tests use synthetic images, mock external responses and temporary databases. The separate final model evaluation requires your private test dataset. Preserve the frozen policy and run only if your test set is still untouched.
+
+    python -B -m quillpair.studio.heldout --final
+
+The evaluation writes a single local report outside the repository. The report describes the chosen benchmark, not identity certainty in general. This release has no new measured recognition rate. Keep dependencies reviewed and current. A prior developer audit flagged Pillow 13.0.0 (CVE-2026-137940). Studio does not use ImageMath arithmetic. Recheck before deployment.

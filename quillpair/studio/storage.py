@@ -3,6 +3,8 @@
 import json
 import secrets
 import sqlite3
+from tempfile import TemporaryDirectory
+from pathlib import Path
 from contextlib import closing
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -75,6 +77,12 @@ class Vault:
                     (self.salt, rev, blob),
                 )
             else:
+                # Keep one encrypted previous revision. Publish only a closed file.
+                with TemporaryDirectory(dir=self.path.parent) as folder:
+                    snapshot = Path(folder) / "snapshot.db"
+                    with closing(sqlite3.connect(snapshot)) as backup:
+                        db.backup(backup)
+                    snapshot.replace(self.path.with_suffix(".sqlite3.previous"))
                 c = db.execute(
                     "UPDATE vault SET rev=?,data=? WHERE id=1 AND rev=? AND salt=?",
                     (rev, blob, rev - 1, self.salt),

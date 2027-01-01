@@ -21,7 +21,7 @@ class Studio(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.app = create_app(self.root, Encoder(), "demo", "localhost")
+        self.app = create_app(self.root, Encoder(), "demo", "localhost", allow_network=True)
         self.client = self.app.test_client()
         self.headers = {"Origin": "http://localhost", "X-QuillPair": "demo"}
         self.rev = self.post("unlock", password=PASS)["rev"]
@@ -132,10 +132,11 @@ class Studio(unittest.TestCase):
     def test_remote_approval(self, get):
         self.post("lookup", 400, query="Oxford", lang="en")
         get.assert_not_called()
-        get.return_value.status_code = 200
-        get.return_value.json.return_value = {
+        reply = get.return_value.__enter__.return_value
+        reply.status_code = 200
+        reply.iter_content.return_value = [json.dumps({
             "query": {"pages": {"1": {"title": "Oxford"}}}
-        }
+        }).encode()]
         results = self.post("lookup", approved=True, query="Oxford", lang="en")[
             "results"
         ]

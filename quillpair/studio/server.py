@@ -9,7 +9,7 @@ import webbrowser
 from flask import Flask, jsonify, request, send_from_directory
 from .engine import Encoder, compare, learn, read_image
 from .storage import Vault
-from .discovery import query_for, load_public, rank, BATCH, PAGES
+from .discovery import links, query_for, load_public, rank, BATCH, PAGES
 from .spatial import review
 from .research import ocr, tesseract, lookup, catalog, catalog_rows
 
@@ -21,7 +21,7 @@ def clean(data, key, limit=100):
     return v.strip()
 
 
-def create_app(folder, encoder, token, host):
+def create_app(folder, encoder, token, host, gemini_key=None, *, allow_network=False):
     app = Flask(__name__, static_folder="static")
     app.config["MAX_CONTENT_LENGTH"] = 9_000_000
     vault = Vault(folder / "collection.sqlite3")
@@ -40,19 +40,16 @@ def create_app(folder, encoder, token, host):
 
     app.expire = expire
 
-    @app.before_request
-    def guard():
-        if request.host != host:
-            return "Invalid host", 403
-        if request.path.startswith("/api/"):
-            if (
-                request.headers.get("Origin") != "http://" + host
-                or not secrets.compare_digest(
-                    request.headers.get("X-QuillPair", "").encode(), token.encode()
-                )
-                or not request.is_json
-            ):
-                return "Forbidden", 403
+    from .guard import BrowserGuard
+    app.config.update(
+        SECRET_KEY=secrets.token_bytes(32),
+        SESSION_COOKIE_NAME="quillpair_session",
+        SESSION_COOKIE_PATH="/api/",
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Strict",
+    )
+    browser = BrowserGuard(token, host, mutex)
+    app.before_request(browser.check)
 
     @app.after_request
     def secure(resp):
@@ -72,18 +69,61 @@ def create_app(folder, encoder, token, host):
     def index():
         return send_from_directory(app.static_folder, "index.html")
 
+    def card_status(data):
+        card = data.get("card", {})
+        return {"count": len(card.get("prints", []))}
+
     def public():
         info, _ = learn(vault.data["groups"], vault.data["learning"])
         groups = deepcopy(vault.data["groups"])
         for g in groups:
+            g["profiles"] = links(g.get("linkedin"), g.get("github")) if g["kind"] == "person" else {}
             for s in g["samples"]:
                 del s["vector"], s["fingerprint"]
         return dict(
-            groups=groups, events=vault.data["events"], learn=info, rev=vault.rev
+            card=card_status(vault.data), groups=groups, events=vault.data["events"], learn=info, rev=vault.rev
         )
 
     cache = {}
     downloading = threading.Lock()
+
+    attempts = 5
+
+    @app.before_request
+    def network_policy():
+        if allow_network is True:
+            return
+        if (request.path in {"/api/discover", "/api/lookup", "/api/suggest"}
+                or (request.path == "/api/catalog" and request.get_json().get("url"))):
+            return jsonify(error="Offline mode. Stop Studio and run Start-QuillPair.cmd online."), 403
+
+
+    @app.post("/api/suggest")
+    def suggestions():
+        from .gemini import valid, suggest
+        nonlocal attempts
+        data = request.get_json()
+        with mutex:
+            expire()
+            if not browser.current() or vault.data is None:
+                return jsonify(error="Vault locked."), 401
+            if not gemini_key:
+                return jsonify(error="Gemini disabled."), 403
+            if (set(data) != {"query","approved"} or data["approved"] is not True
+                    or not valid(data["query"])):
+                return jsonify(error="Approve only a public organization or place. Use letters without numbers or URLs."), 400
+            if attempts <= 0:
+                return jsonify(error="Five attempts used for this launch."), 429
+            attempts -= 1
+        try:
+            terms = suggest(data["query"], gemini_key)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        with mutex:
+            expire()
+            if not browser.current() or vault.data is None:
+                return jsonify(error="Session changed."), 401
+            return jsonify(terms=terms, remaining=attempts)
 
     @app.post("/api/discover")
     def discover():
@@ -97,6 +137,8 @@ def create_app(folder, encoder, token, host):
         except ValueError as exc:
             return jsonify(error=str(exc)),400
         with mutex:
+            if not browser.current():
+                return jsonify(error="Session changed."), 403
             expire()
             if vault.data is None:
                 return jsonify(error="Vault locked."),401
@@ -137,16 +179,21 @@ def create_app(folder, encoder, token, host):
         if not isinstance(d, dict):
             return jsonify(error="Expected an object."), 400
         with mutex:
+            if not browser.current():
+                return jsonify(error="Session changed."), 403
             expire()
             try:
                 if action == "info":
                     return jsonify(
                         exists=vault.row() is not None,
                         engine=encoder.name,
+                        gemini=bool(gemini_key) and allow_network is True,
+                        online=allow_network is True,
                         ocr=bool(tesseract()),
                     )
                 if action == "lock":
                     lock()
+                    browser.rotate()
                     return jsonify(ok=True)
                 if action == "unlock":
                     if time.monotonic() < session["retry"]:
@@ -156,15 +203,20 @@ def create_app(folder, encoder, token, host):
                     try:
                         vault.unlock(d.get("password"), encoder.version)
                     except ValueError:
+                        browser.record("Unlock refused")
                         session["failures"] += 1
                         session["retry"] = time.monotonic() + min(
                             30, 2 ** min(5, session["failures"] - 1)
                         )
                         raise
+                    browser.rotate()
                     session["failures"] = 0
                     session["candidate"] = None
                 if vault.data is None:
                     return jsonify(error="Vault locked."), 401
+                if action == "security":
+                    # Viewing counters must never extend an unlocked session.
+                    return jsonify(alerts=browser.alerts)
                 session["last"] = time.monotonic()
                 if action in ("unlock", "state"):
                     return jsonify(public())
@@ -207,7 +259,10 @@ def create_app(folder, encoder, token, host):
                     groups = vault.data["groups"]
                     _, head = learn(groups, vault.data["learning"])
                     rows = compare(groups, sample, head)
+                    card = vault.data.get("card", {})
+                    saved = sample["fingerprint"] in card.get("prints", [])
                     return jsonify(
+                        personal=links(card.get("linkedin"), card.get("github")) if saved else {},
                         decision=review(rows, groups, encoder.model is not None),
                         id=sample["id"],
                         preview=sample["preview"],
@@ -224,7 +279,25 @@ def create_app(folder, encoder, token, host):
                     raise ValueError("Confirm the assignment first.")
                 if action in ("sighting", "forget", "undo_name", "split", "cite", "uncite") and d.get("confirmed") is not True:
                     raise ValueError("Confirm the change first.")
-                if action == "sighting":
+                if action == "resolve":
+                    target = next((x for x in groups if x["id"] == d.get("target")), None)
+                    if (d.get("confirmed") is not True or not g or g["kind"] != "unknown"
+                            or not target or target["kind"] != "person"):
+                        raise ValueError("Confirm the unknown group and its destination profile.")
+                    if len(target["samples"]) + len(g["samples"]) > 30:
+                        raise ValueError("Combined profile exceeds 30 samples.")
+                    if any(g.get(k) for k in ("org", "place", "notes", "role")):
+                        raise ValueError("Preserve this group's notes by assigning a name instead.")
+                    refs = target.setdefault("sources", [])
+                    urls = {x["url"] for x in refs}
+                    refs.extend(x for x in g.get("sources", []) if x["url"] not in urls)
+                    if len(refs) > 20:
+                        raise ValueError("Combined profile exceeds 20 sources.")
+                    target["samples"].extend(g["samples"])
+                    target["samples"].sort(key=lambda x:x["date"])
+                    groups.remove(g)
+                    note = "Resolved " + g["id"] + " into " + target["id"]
+                elif action == "sighting":
                     sample = session["candidate"]
                     if not sample or sample["id"] != d.get("candidate"):
                         raise ValueError("Compare again.")
@@ -254,7 +327,7 @@ def create_app(folder, encoder, token, host):
                 elif action == "undo_name":
                     if g["kind"] != "person":
                         raise ValueError("This record is already anonymous.")
-                    g.update(kind="unknown", name="Unknown "+g["id"][3:], org="", role="", place="", notes="", sources=[])
+                    g.update(kind="unknown", name="Unknown "+g["id"][3:], org="", role="", place="", notes="", sources=[], linkedin="", github="")
                     note = "Removed profile details and learning label for " + g["id"]
                 elif action == "cite":
                     import re
@@ -274,6 +347,29 @@ def create_app(folder, encoder, token, host):
                         raise ValueError("Source unavailable.")
                     g["sources"] = [i for i in refs if i["id"] != d["entry"]]
                     note = "Source removed from " + g["id"]
+                elif action in ("card_add", "card_remove"):
+                    if d.get("confirmed") is not True:
+                        raise ValueError("Confirm your personal card change.")
+                    if action == "card_remove":
+                        if not state.pop("card", None):
+                            raise ValueError("No personal card saved.")
+                        note = "Personal card removed"
+                    else:
+                        mark = session["candidate"]
+                        if not mark or d.get("candidate") != mark["id"]:
+                            raise ValueError("Compare your mark again.")
+                        card = state.get("card")
+                        if card is None:
+                            li = clean(d, "linkedin", 100)
+                            gh = clean(d, "github", 39)
+                            handles = links(li, gh)
+                            if not handles or len(handles) != bool(li) + bool(gh):
+                                raise ValueError("Use a LinkedIn slug or GitHub username, without a URL.")
+                            card = state["card"] = dict(linkedin=li, github=gh, prints=[])
+                        if len(card["prints"]) >= 5 or mark["fingerprint"] in card["prints"]:
+                            raise ValueError("Use a distinct mark. Maximum five per card.")
+                        card["prints"].append(mark["fingerprint"])
+                        note = "Personal card sample saved"
                 elif action == "learning":
                     state["learning"] = not state["learning"]
                     note = (
@@ -309,7 +405,12 @@ def create_app(folder, encoder, token, host):
                         name = clean(d, "name")
                         if g["kind"] == "person" and not name:
                             raise ValueError("Enter a profile name.")
+                        li = clean(d, "linkedin", 100)
+                        gh = clean(d, "github", 39)
+                        if ((li or gh) and not name) or len(links(li, gh)) != bool(li) + bool(gh):
+                            raise ValueError("Only named profiles can have valid handles. Remove URL prefixes.")
                         g.update(
+                            linkedin=li, github=gh,
                             name=name or "Unknown " + g["id"][3:],
                             kind="person" if name else "unknown",
                             org=clean(d, "org"),
@@ -342,7 +443,8 @@ def create_app(folder, encoder, token, host):
                 if action in ("new", "edit", "link", "delete", "remove"):
                     note += " · " + g["id"]
                 vault.save(state, note)
-                session["candidate"] = None
+                if action not in ("card_add", "card_remove"):
+                    session["candidate"] = None
                 return jsonify(public())
             except ValueError as exc:
                 return jsonify(error=str(exc)), 400
@@ -355,15 +457,27 @@ def main():
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", type=Path, required=True)
-    parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--online", action="store_true")
+    parser.add_argument("--gemini", action="store_true")
     args = parser.parse_args()
+    key = None
+    if args.gemini and not args.online:
+        parser.error("Gemini requires explicit --online mode.")
+    if args.gemini:
+        import getpass
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            key = getpass.getpass("Gemini free-tier key (hidden, Enter to skip): ").strip()
+        if key and (not key.isascii() or not key.isprintable() or " " in key or not 15 <= len(key) <= 256):
+            raise SystemExit("Invalid key format.")
     home = Path.home() / "QuillPairData"
     checkpoint = args.checkpoint
     encoder = Encoder(checkpoint)
     folder = home / "studio-v25" / encoder.version[:16]
     token = secrets.token_urlsafe(32)
     host = "127.0.0.1:48731"
-    app = create_app(folder, encoder, token, host)
+    app = create_app(folder, encoder, token, host, gemini_key=key, allow_network=args.online)
     server = create_server(
         app,
         host="127.0.0.1",
@@ -383,10 +497,10 @@ def main():
     threading.Thread(target=timer, daemon=True).start()
     url = "http://" + host + "/#" + token
     print("QuillPair |", encoder.name, "| vault:", folder)
-    print("Private launch link (keep private):", url, flush=True)
+    print("Online mode available with consent" if args.online else "Offline mode")
     print("Use Ctrl+C to stop.")
-    if not args.no_browser:
-        webbrowser.open(url)
+    if not webbrowser.open(url):
+        raise SystemExit("Set your default browser and restart Studio.")
     server.run()
 
 
