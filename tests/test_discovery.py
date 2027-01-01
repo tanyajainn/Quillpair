@@ -29,6 +29,26 @@ class Discovery(unittest.TestCase):
         self.id = self.post("scan",permission=True,image=MARKS[0]["png"]).json["id"]
         self.payload = dict(candidate=self.id,mode="profiles",index=0,approved=True)
 
+    @patch("quillpair.studio.public_cards.lookup",return_value=[])
+    def test_language(self,lookup):
+        data=dict(candidate=self.id,query="جامعة دبي",approved=True,language="ar")
+        self.assertEqual(self.post("public-cards",**data).status_code,200)
+        lookup.assert_called_once_with("جامعة دبي","ar")
+
+    @patch("quillpair.studio.research.requests.get")
+    def test_unknown_language(self,get):
+        data=dict(candidate=self.id,query="Demo",approved=True,language="en.invalid")
+        self.assertEqual(self.post("public-cards",**data).status_code,400)
+        get.assert_not_called()
+
+    def test_photo_does_not_replace_candidate(self):
+        sample = MARKS[0]["png"]
+        self.assertEqual(self.post("photo",image=sample).status_code,400)
+        response = self.post("photo",permission=True,image=sample)
+        self.assertEqual(response.status_code,200,response.data[:120])
+        self.assertEqual(set(response.json),{"preview","rows"})
+        self.assertEqual(self.post("catalog",candidate=self.id,approved=True).status_code,200)
+
     def post(self,action,**d):
         return self.client.post("/api/"+action,json=d,headers={"Origin":"http://localhost","X-QuillPair":"key"})
 

@@ -37,11 +37,15 @@ Run the tests from this directory with the QuillPair virtual environment active.
 
     python -B -m unittest discover -s tests
 
-Tests use synthetic images, mock external responses and temporary databases. The separate final model evaluation requires your private test dataset. Preserve the frozen policy and run only if your test set is still untouched.
+## Evaluation protocols
 
-    python -B -m quillpair.studio.heldout --final
+Use the existing V2 epoch 7 checkpoint and original normalized Mendeley split. Keep raw data, checkpoints and local reports outside Git. The earlier [validation measurement](README.md#real-signature-validation-after-adaptive-cleanup) is published.
 
-The evaluation writes a single local report outside the repository. The report describes the chosen benchmark, not identity certainty in general. This release has no new measured recognition rate. Keep dependencies reviewed and current. A prior developer audit flagged Pillow 13.0.0 (CVE-2026-137940). Studio does not use ImageMath arithmetic. Recheck before deployment.
+1. Run `python -B -m quillpair.evaluation.coverage` to check train and validation writer IDs and duplicate masks. Five seeded rotations compare the existing rule to a validation-only search over minimum margins and scores adjusted by the lead over fifth place. A candidate must improve correct suggestions, lower rejection, stay below or equal to 1% unknown acceptance and avoid increases in either error count. Otherwise the original is retained. The 1% target applies to candidate selection only. Results are estimates on the tuning set. The file under ~/QuillPairData/reports freezes this first choice. Studio keeps its existing rule.
+2. Only if the original test set is untouched and the protocol is final, run `python -B -m quillpair.evaluation.coverage --final` once. It checks all three splits and compares the two fixed policies on 40 test writers without fitting. It shares the original heldout report location and refuses a second run. Do not also run the older heldout command. This evaluates normalized masks, without photo correction. It is a writer-disjoint internal test. Independent external replication is still outstanding.
+3. For targeted imitation testing, use an authorized local [CEDAR](https://cedar.buffalo.edu/signature/) dataset with 55 writers and 24 genuine and 24 skilled imitation samples per writer. See [dataset summary](https://arxiv.org/abs/1705.05787). Run `python -B -m quillpair.evaluation.cedar "C:\path\to\signatures"` with full_org/original_1_1.png and full_forg/forgeries_1_1.png through writer 55, sample 24. The runner uses five genuine references per writer, calibrates a score threshold on imitations of writers 1–20 targeting at most 1% acceptance there, and evaluates writers 21–55 with 665 genuine probes and 840 imitation probes. It reports ROC-AUC, genuine rejection and skilled acceptance. It stops on bad inputs. This is claimed-writer verification, separate from the multi-profile review rule. No CEDAR files or measurements are bundled.
+
+Keep dependencies reviewed and current. A prior developer audit flagged Pillow 13.0.0 (CVE-2026-137940). Studio does not use ImageMath arithmetic. Recheck before deployment.
 
 ## Reading a legible name without a profile
 

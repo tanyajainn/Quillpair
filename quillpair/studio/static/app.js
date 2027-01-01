@@ -179,6 +179,7 @@ document
   .querySelectorAll("[data-page]")
   .forEach((e) => (e.onclick = () => page(e.dataset.page)));
 function invalidate() {
+  $("photoResult").replaceChildren();
   $("cropLens").close();
   $("directPreview").removeAttribute("src");
   $("remoteResults").replaceChildren();
@@ -368,6 +369,24 @@ $("lensDirect").onclick = () => {
 };
 $("closeDirect").onclick = () => $("cropLens").close();
 $("cropLens").onclose = () => $("directPreview").removeAttribute("src");
+$("photo").onclick = async () => {
+  if (!$("permission").checked || !raw) throw Error("Choose a crop and confirm permission.");
+  const box = $("photoResult"), id = generation;
+  const source = crop();
+  box.replaceChildren();
+  $("photo").disabled = true;
+  try {
+    const data = await api("photo",{permission:true,image:source});
+    if (generation !== id || !raw || crop() !== source || !state) return;
+    box.append(make("b","Experimental preview · no links or saves"));
+    preview(box,data.preview);
+    box.append(make("p","Correction may remove dots or change strokes. Check the original. Closest shapes only."));
+    for (const item of data.rows) {
+      const group = state.groups.find(g=>g.id === item.id);
+      if (group) box.append(make("p",group.name+" · "+item.score.toFixed(3)));
+    }
+  } finally { $("photo").disabled = false; }
+};
 $("scan").onclick = async () => {
   invalidate();
   if (!$("permission").checked)
@@ -967,18 +986,23 @@ $("readLetters").onclick = async () => {
     if (scan?.id === id) write("wordsStatus",e.message);
   } finally { $("readLetters").disabled = false; }
 };
+$("wordLanguage").onchange = () => {
+  $("wordResults").replaceChildren();
+  write("wordsStatus","");
+};
 $("findWords").onclick = async () => {
+  const language = $("wordLanguage").value;
   const id = scan?.id;
   const q = $("wordText").value.trim();
   const box = $("wordResults");
   if (!id || !info?.online || q.length < 2) return write("wordsStatus","Enter public text in online mode.");
-  if (!confirm("Send this text to Wikipedia and look up returned public IDs on Wikidata? “" + q + "”")) return;
+  if (!confirm("Send this text to " + language + ".wikipedia.org and look up returned public IDs on Wikidata? “" + q + "”")) return;
   box.replaceChildren();
   $("findWords").disabled = true;
   write("wordsStatus","Checking public sources…");
   try {
-    const data = await api("public-cards",{query:q,candidate:id,approved:true});
-    if (id !== scan?.id || q !== $("wordText").value.trim()) return;
+    const data = await api("public-cards",{language,query:q,candidate:id,approved:true});
+    if (language !== $("wordLanguage").value || id !== scan?.id || q !== $("wordText").value.trim()) return;
     box.append(make("small",data.status+" Text search cannot verify a signer."));
     if (data.suggestion) button(box,"Use spelling · "+data.suggestion,()=>{
       $("wordText").value=data.suggestion;
@@ -1009,7 +1033,7 @@ $("findWords").onclick = async () => {
     }
     if (!data.results.length) box.append(make("p","No articles found. Check the spelling."));
   } catch(e) {
-    if (id === scan?.id && q === $("wordText").value.trim()) {
+    if (language === $("wordLanguage").value && id === scan?.id && q === $("wordText").value.trim()) {
       box.append(make("p",e.message));
       external(box,"Search Wikipedia in browser","https://en.wikipedia.org/wiki/Special:Search?search="+encodeURIComponent(q));
     }

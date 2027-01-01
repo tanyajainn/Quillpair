@@ -8,6 +8,25 @@ Compare a handwritten mark with permitted examples, check public references and 
 | B · Discovery | Approve a public reference download and compare locally. Catalogs can supply LinkedIn or GitHub links. A signature alone cannot establish an account owner. |
 | C · Memory | Save an unnamed group, log repeated marks and correct earlier links. Only confirmed examples inform local learning. |
 
+## Photo correction and public search
+
+Use **Try tilt and border correction** on a dark mark against light paper. It estimates sheet angle where possible, suppresses edges and shows three nearby shapes for inspection. The regular crop and vault records stay unchanged. Correction can lose dots or alter intentional slant. Check the preview. In Discover, choose one of 12 Wikipedia editions before sharing a reviewed name. Wikidata provides links only when available. No account is inferred from an image.
+
+[Evaluation instructions](START-HERE.md#evaluation-protocols) cover the candidate review rule, the single final test and a separate CEDAR benchmark. No improvement on real writers or skilled forgery performance has been established for these additions.
+
+### Synthetic photo stress tests
+
+Run `python -B -m quillpair.evaluation.photo_benchmark` with the public CNN. The gallery stays unchanged. Each row uses 100 known queries and 50 unknown queries. Top 1 measures the known writer ranking, while AUC measures separation of known and unknown best scores. Neither figure measures acceptance at the Studio threshold.
+
+| Seed and rotation | Border | Top 1 original → corrected | Open-set AUC original → corrected |
+| --- | --- | --- | --- |
+| 3402 ±10° | White | 31% → 70% | 0.5154 → 0.6826 |
+| 3402 ±10° | Extended | 75% → 91% | 0.6596 → 0.7614 |
+| 3519 ±8° | White | 39% → 69% | 0.4510 → 0.6970 |
+| 3519 ±8° | Extended | 88% → 94% | 0.9032 → 0.9464 |
+
+Seed 3402 informed development. Seed 3519 was run after choosing the correction. The generator makes similar types of curves in both sets. Results from camera images may differ.
+
 ## Real signature validation after adaptive cleanup
 
 **The correct writer ranked first on 80.61% of known queries both before and after cleanup.** The filter left all 1,093 scans unchanged. This run shows no difference on this collection. It cannot tell us whether filtering improves recognition on noisy scans.

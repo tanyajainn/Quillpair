@@ -35,8 +35,8 @@ def fold(text):
     return "".join(c for c in unicodedata.normalize("NFKD",text.casefold()) if c.isalnum())
 
 
-def search_cards(query):
-    pages = lookup(query,"en")[:5]
+def search_cards(query, language="en"):
+    pages = lookup(query,language)[:5]
     by_id = {}
     for p in pages:
         p.update(person=False, accounts={})

@@ -139,7 +139,7 @@ def create_app(folder, encoder, token, host, gemini_key=None, *, allow_network=F
                 return jsonify(error="Unlock Studio first."),401
             selected = session["candidate"]
             if (not selected or not isinstance(data,dict)
-                    or set(data) != {"candidate","query","approved"}
+                    or set(data) - {"language"} != {"candidate","query","approved"}
                     or data["candidate"] != selected["id"] or data["approved"] is not True):
                 return jsonify(error="Review this scan and approve the search first."),400
             text = data["query"]
@@ -150,7 +150,7 @@ def create_app(folder, encoder, token, host, gemini_key=None, *, allow_network=F
             if not card_lookup.acquire(blocking=False):
                 return jsonify(error="Search already running."),409
         try:
-            result = search_cards(text.strip())
+            result = search_cards(text.strip(), data.get("language","en"))
         except ValueError as exc:
             return jsonify(error=str(exc)),400
         finally:
@@ -317,6 +317,15 @@ def create_app(folder, encoder, token, host, gemini_key=None, *, allow_network=F
                 if action == "discard":
                     session["candidate"] = None
                     return jsonify(ok=True)
+                if action == "photo":
+                    if d.get("permission") is not True:
+                        raise ValueError("Permission is required.")
+                    from quillpair.preprocessing.photo import photo_mask
+                    from .engine import pack
+                    import numpy as np
+                    pixels = photo_mask(np.asarray(read_image(d.get("image")).convert("L")))
+                    probe = dict(vector=encoder.vector(pixels), fingerprint=None)
+                    return jsonify(preview=pack(255-pixels), rows=compare(vault.data["groups"],probe,None)[:3])
                 if action == "scan":
                     session["candidate"] = None
                     if d.get("permission") is not True:

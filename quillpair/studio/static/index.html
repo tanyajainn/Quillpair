@@ -127,6 +127,8 @@
               <button id="closeDirect">Close preview</button>
             </dialog>
             <button class="main wide" id="scan">Compare signature →</button>
+            <button class="wide" id="photo">Try tilt and border correction</button>
+            <div id="photoResult" aria-live="polite"></div>
             <button class="wide" id="read">Read selected text locally</button>
           </article>
           <article>
@@ -198,6 +200,20 @@
             <p id="wordsStatus" role="status"></p>
             <div class="row" id="wordChoices"></div>
             <label>Public search text<input id="wordText" maxlength="80" autocomplete="off"></label>
+            <label>Wikipedia edition for this name<select id="wordLanguage">
+                <option value="en">English</option>
+                <option value="ar">Arabic</option>
+                <option value="fr">French</option>
+                <option value="de">German</option>
+                <option value="hi">Hindi</option>
+                <option value="id">Indonesian</option>
+                <option value="it">Italian</option>
+                <option value="ja">Japanese</option>
+                <option value="pt">Portuguese</option>
+                <option value="es">Spanish</option>
+                <option value="tr">Turkish</option>
+                <option value="zh">Chinese</option>
+              </select></label>
             <button id="findWords">Find public sources</button>
             <div id="wordResults"></div>
           </article>

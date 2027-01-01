@@ -80,7 +80,7 @@ class BrowserGuard:
             allowed = action == "lock" or self.limit("api", 120, now)
             if action in ("discover","lookup","catalog","suggest","public-cards"):
                 allowed = allowed and self.limit("remote", 12, now)
-            elif action in ("scan","ocr","lettering"):
+            elif action in ("scan","ocr","lettering","photo"):
                 allowed = allowed and self.limit("images", 30, now)
             elif action == "unlock":
                 allowed = allowed and self.limit("unlock", 8, now)
@@ -89,7 +89,7 @@ class BrowserGuard:
                 return jsonify(error="Request limit reached. Wait one minute."), 429, {"Retry-After":"60"}
         if request.content_length is None:
             return jsonify(error="Content length required."), 411
-        if request.content_length > (9_000_000 if action in ("scan","ocr") else 16384):
+        if request.content_length > (9_000_000 if action in ("scan","ocr","photo") else 16384):
             return jsonify(error="Request too large."), 413
         try:
             data = request.get_json(silent=True)
