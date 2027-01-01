@@ -12,7 +12,7 @@ From this directory in PowerShell choose one command.
 | ` .\Start-QuillPair.cmd online ` | Allow approved Wikimedia, public text and catalog requests. No API key. |
 | ` .\Start-QuillPair.cmd gemini ` | Online with optional text suggestions. See GEMINI.md for limits. |
 
-The launcher uses the existing Python 3.11 environment at `%USERPROFILE%\.venvs\quillpair` and the trusted local model at `%USERPROFILE%\QuillPairData\v2\checkpoints\20261230_232937\best_model.pt`. No weights, passwords or personal examples ship here. Start checks 4,224 features and a temporary vault before opening a browser. The real vault directory under QuillPairData/studio-v25 depends on your checkpoint and feature recipe. A previous encrypted revision can retain deleted data. Keep your original passphrase.
+The launcher uses the existing Python 3.11 environment at `%USERPROFILE%\.venvs\quillpair` and the trusted local model at `%USERPROFILE%\QuillPairData\v2\checkpoints\20261230_232937\best_model.pt`. Only the public demo ships with weights. No passwords or personal examples ship here. Start checks 4,224 features and a temporary vault before opening a browser. The real vault directory under QuillPairData/studio-v25 depends on your checkpoint and feature recipe. A previous encrypted revision can retain deleted data. Keep your original passphrase.
 
 ## Try all three workflows
 

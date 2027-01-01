@@ -131,7 +131,9 @@ async function init() {
     "model",
     info.engine +
       " · " +
-      (info.engine.includes("CNN")
+      (info.engine.startsWith("Synthetic CNN")
+        ? "Generated curves only. Separate local demo collection. Use fictional samples."
+        : info.engine.includes("CNN")
         ? "V2 checkpoint with 4,224 features. Suggestions require independent review."
         : "Visual features only. No checkpoint loaded."),
   );

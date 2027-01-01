@@ -8,6 +8,33 @@ Compare a handwritten mark with permitted examples, check public references and 
 | B · Discovery | Approve a public reference download and compare locally. Catalogs can supply LinkedIn or GitHub links. A signature alone cannot establish an account owner. |
 | C · Memory | Save an unnamed group, log repeated marks and correct earlier links. Only confirmed examples inform local learning. |
 
+## Try the public CNN without a private checkpoint
+
+After the [Windows setup](#windows-setup), run these commands from the project root. Linux and macOS users can run them in a Python environment with the same packages.
+
+```sh
+python -B -m quillpair.evaluation.demo_benchmark
+python -B -m quillpair.studio.server --demo
+```
+
+Choose a demo passphrase and compare fictional A1 twice after saving it once. This mode stays offline, stores demo records separately under ~/QuillPairData/synthetic-demo and disables the private model's calibrated review rule. It loads [synthetic weights](quillpair/studio/synthetic.npz) with pickle disabled. No real signatures went into training it.
+
+### Synthetic retrieval results
+
+Each cell counts correct rankings out of 100 queries. Top 3 includes the first result.
+
+| Condition | Shape top 1 | CNN top 1 | Shape top 3 | CNN top 3 |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 100 | 100 | 100 | 100 |
+| Tilted 10°, extended edges | 75 | 75 | 89 | 94 |
+| Tilted 10°, white border | 16 | 31 | 31 | 59 |
+
+The CNN tied the simpler baseline on first choice with extended edges. White padding introduced a visible boundary against shaded paper and both methods struggled. We added the extended-edge comparison after seeing that failure. The next experiment should measure border artifacts in the threshold mask. These tests use only enrolled synthetic families and say nothing about real writers, forgeries or unknown rejection.
+
+The [training script](training/demo_weights.py) used 48 generated families, six samples each, seed 3401 and seven CPU epochs. To train a separate copy run `python -B -m training.demo_weights my-demo.npz` outside published artifacts. The shipped loader checks the bundled file's SHA-256. The benchmark uses seed 3402 and 20 new families with five references and five queries each. It ranks normalized family means using cosine similarity. Both tilted conditions reuse the same queries with alternating +10° and −10° rotation. We ran this on Linux with PyTorch 2.16.0+cpu. Results may vary with library versions.
+
+Run `Check-Release.cmd` on Windows to print the PyTorch version, run the unit suite, reproduce the benchmark and smoke-test the private checkpoint if available. The optional [held-out evaluation](START-HERE.md) requires separate test data and is never run automatically.
+
 ## Read lettering in Studio 3.4
 
 [Setup and limits](START-HERE.md#reading-a-legible-name-without-a-profile) · Transcribe a word on the device and review the spelling before looking up public articles. A readable name does not authenticate a signer.
@@ -71,7 +98,7 @@ python -m pip check
 python -B -m unittest discover -s tests
 ```
 
-Tests use temporary data. Studio requires a trusted V2 checkpoint. Weights, training images and vaults are separate from this repository. See [the importer](training/import_mendeley_v2.py) and [the trainer](training/train_v2.py) for the local data layout. For a different training run use the following command with its actual path.
+Tests use temporary data. The full personal workspace requires a trusted V2 checkpoint. Private weights, training images and vaults stay outside this repository. See [the importer](training/import_mendeley_v2.py) and [the trainer](training/train_v2.py) for the local data layout. For a different training run use the following command with its actual path.
 
 ```powershell
 python -B -m quillpair.studio.server --checkpoint "C:\path\to\best_model.pt"

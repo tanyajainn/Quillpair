@@ -338,7 +338,7 @@ def create_app(folder, encoder, token, host, gemini_key=None, *, allow_network=F
                     return jsonify(
                         cleanup=cleanup,
                         personal=links(card.get("linkedin"), card.get("github")) if saved else {},
-                        decision=review(rows, groups, encoder.model is not None),
+                        decision=review(rows, groups, encoder.model is not None and not encoder.synthetic),
                         id=sample["id"],
                         preview=sample["preview"],
                         rows=rows,
@@ -531,10 +531,14 @@ def main():
     from waitress import create_server
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--checkpoint", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--checkpoint", type=Path)
+    source.add_argument("--demo", action="store_true",help="Use bundled synthetic weights and a separate offline collection.")
     parser.add_argument("--online", action="store_true")
     parser.add_argument("--gemini", action="store_true")
     args = parser.parse_args()
+    if args.demo and (args.online or args.gemini):
+        parser.error("Demo mode is offline.")
     key = None
     if args.gemini and not args.online:
         parser.error("Gemini requires explicit --online mode.")
@@ -547,9 +551,8 @@ def main():
         if key and (not key.isascii() or not key.isprintable() or " " in key or not 15 <= len(key) <= 256):
             raise SystemExit("Invalid key format.")
     home = Path.home() / "QuillPairData"
-    checkpoint = args.checkpoint
-    encoder = Encoder(checkpoint)
-    folder = home / "studio-v25" / encoder.version[:16]
+    encoder = Encoder.demo() if args.demo else Encoder(args.checkpoint)
+    folder = home / ("synthetic-demo" if args.demo else "studio-v25") / encoder.version[:16]
     token = secrets.token_urlsafe(32)
     host = "127.0.0.1:48731"
     app = create_app(folder, encoder, token, host, gemini_key=key, allow_network=args.online)
