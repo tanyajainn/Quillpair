@@ -1,0 +1,7 @@
+*
+!requirements.txt
+!bot.py
+!demo/
+demo/*
+!demo/*.png
+!demo/scores.json

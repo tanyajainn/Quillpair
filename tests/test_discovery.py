@@ -24,7 +24,7 @@ class Discovery(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.encoder = Encoder()
-        self.client = create_app(Path(tmp.name), self.encoder, "key","localhost").test_client()
+        self.client = create_app(Path(tmp.name), self.encoder, "key","localhost",allow_network=True).test_client()
         self.post("unlock",password="demo fictional only")
         self.id = self.post("scan",permission=True,image=MARKS[0]["png"]).json["id"]
         self.payload = dict(candidate=self.id,mode="profiles",index=0,approved=True)

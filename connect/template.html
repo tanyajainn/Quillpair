@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuillPair · Signature lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6ef;color:#102e33;font:16px/1.6 system-ui}header,main,footer{max-width:1140px;margin:auto;padding:25px 5%}header,footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #cbd5cd;font: bold 28px Georgia}i{color:#166150}a{color:#166150;font:600 15px system-ui}
+main{display:grid;grid-template-columns: 4fr 5fr;align-items:center;gap:6%;min-height:72vh}h1{font:clamp(46px,5vw,78px)/1.04 Georgia;letter-spacing:-.05em;margin:24px 0}small{font:600 12px/1.7 monospace;letter-spacing:.12em}p,footer{color:#486664}
+article{padding:clamp(18px,3vw,36px);background:#102e33;color:white;border-radius:22px;box-shadow:0 16px 48px #122e3315}img{display:block;width:100%;border-radius:10px;margin:20px 0}strong{font:46px Georgia;color:#c3ef9b}button{font:600 15px system-ui;background:#c3ef9b;color:#102e33;border:0;border-radius:30px;padding:12px 20px;cursor:pointer}div{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}article p{color:#d0e0dc;font-size:14px}footer{border-top:1px solid #cbd5cd;font-size:14px}@media(max-width:800px){main{display:block}article{margin-top:25px}}
+</style>
+<header><span><i>Q</i> &nbsp;QuillPair</span><a href="https://github.com/tanyajainn/Quillpair" rel="noreferrer">GitHub ↗</a></header>
+<main><section><small>STUDIO 3.0 &nbsp; / &nbsp; INTERACTIVE DEMO</small><h1>Would you link these <i>marks?</i></h1><p>Compare the loops, angles and spacing. Then reveal how closely QuillPair’s model ranks the two shapes.</p><p>Six fictional pairs. No uploads or sign-in.</p></section>
+<article><div><small id="pair"></small><small id="step"></small></div><img id="preview" alt="Two synthetic signatures side by side"><div><button id="reveal">Reveal score</button><strong id="score" aria-live="polite"></strong><button id="next">Next pair →</button></div><p>Cosine similarity measures how closely two shapes align. Even an exact copy cannot establish who signed a document.</p></article></main>
+<footer><span>Precomputed locally with QuillPair’s 4 × 8 spatial model</span><span>Fictional samples only</span></footer>
+<script>
+const pairs=DEMO_DATA, el=id=>document.getElementById(id);let i=0;
+function show(){const p=pairs[i];el("pair").textContent="SAMPLES "+p.pair.replace("-"," / ");el("step").textContent=(i+1)+" OF "+pairs.length;el("preview").src="data:image/png;base64,"+p.png;el("score").textContent="";el("reveal").hidden=false}
+el("next").onclick=()=>{i=(i+1)%pairs.length;show()};el("reveal").onclick=()=>{el("score").textContent=pairs[i].score.toFixed(4);el("reveal").hidden=true};show();
+</script></html>

@@ -21,7 +21,7 @@ def clean(data, key, limit=100):
     return v.strip()
 
 
-def create_app(folder, encoder, token, host):
+def create_app(folder, encoder, token, host, gemini_key=None, *, allow_network=False):
     app = Flask(__name__, static_folder="static")
     app.config["MAX_CONTENT_LENGTH"] = 9_000_000
     vault = Vault(folder / "collection.sqlite3")
@@ -77,6 +77,7 @@ def create_app(folder, encoder, token, host):
         info, _ = learn(vault.data["groups"], vault.data["learning"])
         groups = deepcopy(vault.data["groups"])
         for g in groups:
+            g["profiles"] = links(g.get("linkedin"), g.get("github")) if g["kind"] == "person" else {}
             for s in g["samples"]:
                 del s["vector"], s["fingerprint"]
         return dict(
@@ -85,6 +86,44 @@ def create_app(folder, encoder, token, host):
 
     cache = {}
     downloading = threading.Lock()
+
+    attempts = 5
+
+    @app.before_request
+    def network_policy():
+        if allow_network is True:
+            return
+        if (request.path in {"/api/discover", "/api/lookup", "/api/suggest"}
+                or (request.path == "/api/catalog" and request.get_json().get("url"))):
+            return jsonify(error="Offline mode. Stop Studio and run Start-QuillPair.cmd online."), 403
+
+
+    @app.post("/api/suggest")
+    def suggestions():
+        from .gemini import valid, suggest
+        nonlocal attempts
+        data = request.get_json()
+        with mutex:
+            expire()
+            if not browser.current() or vault.data is None:
+                return jsonify(error="Vault locked."), 401
+            if not gemini_key:
+                return jsonify(error="Gemini disabled."), 403
+            if (set(data) != {"query","approved"} or data["approved"] is not True
+                    or not valid(data["query"])):
+                return jsonify(error="Approve only a public organization or place. Use letters without numbers or URLs."), 400
+            if attempts <= 0:
+                return jsonify(error="Five attempts used for this launch."), 429
+            attempts -= 1
+        try:
+            terms = suggest(data["query"], gemini_key)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        with mutex:
+            expire()
+            if not browser.current() or vault.data is None:
+                return jsonify(error="Session changed."), 401
+            return jsonify(terms=terms, remaining=attempts)
 
     @app.post("/api/discover")
     def discover():
@@ -148,6 +187,8 @@ def create_app(folder, encoder, token, host):
                     return jsonify(
                         exists=vault.row() is not None,
                         engine=encoder.name,
+                        gemini=bool(gemini_key) and allow_network is True,
+                        online=allow_network is True,
                         ocr=bool(tesseract()),
                     )
                 if action == "lock":
@@ -238,7 +279,25 @@ def create_app(folder, encoder, token, host):
                     raise ValueError("Confirm the assignment first.")
                 if action in ("sighting", "forget", "undo_name", "split", "cite", "uncite") and d.get("confirmed") is not True:
                     raise ValueError("Confirm the change first.")
-                if action == "sighting":
+                if action == "resolve":
+                    target = next((x for x in groups if x["id"] == d.get("target")), None)
+                    if (d.get("confirmed") is not True or not g or g["kind"] != "unknown"
+                            or not target or target["kind"] != "person"):
+                        raise ValueError("Confirm the unknown group and its destination profile.")
+                    if len(target["samples"]) + len(g["samples"]) > 30:
+                        raise ValueError("Combined profile exceeds 30 samples.")
+                    if any(g.get(k) for k in ("org", "place", "notes", "role")):
+                        raise ValueError("Preserve this group's notes by assigning a name instead.")
+                    refs = target.setdefault("sources", [])
+                    urls = {x["url"] for x in refs}
+                    refs.extend(x for x in g.get("sources", []) if x["url"] not in urls)
+                    if len(refs) > 20:
+                        raise ValueError("Combined profile exceeds 20 sources.")
+                    target["samples"].extend(g["samples"])
+                    target["samples"].sort(key=lambda x:x["date"])
+                    groups.remove(g)
+                    note = "Resolved " + g["id"] + " into " + target["id"]
+                elif action == "sighting":
                     sample = session["candidate"]
                     if not sample or sample["id"] != d.get("candidate"):
                         raise ValueError("Compare again.")
@@ -268,7 +327,7 @@ def create_app(folder, encoder, token, host):
                 elif action == "undo_name":
                     if g["kind"] != "person":
                         raise ValueError("This record is already anonymous.")
-                    g.update(kind="unknown", name="Unknown "+g["id"][3:], org="", role="", place="", notes="", sources=[])
+                    g.update(kind="unknown", name="Unknown "+g["id"][3:], org="", role="", place="", notes="", sources=[], linkedin="", github="")
                     note = "Removed profile details and learning label for " + g["id"]
                 elif action == "cite":
                     import re
@@ -346,7 +405,12 @@ def create_app(folder, encoder, token, host):
                         name = clean(d, "name")
                         if g["kind"] == "person" and not name:
                             raise ValueError("Enter a profile name.")
+                        li = clean(d, "linkedin", 100)
+                        gh = clean(d, "github", 39)
+                        if ((li or gh) and not name) or len(links(li, gh)) != bool(li) + bool(gh):
+                            raise ValueError("Only named profiles can have valid handles. Remove URL prefixes.")
                         g.update(
+                            linkedin=li, github=gh,
                             name=name or "Unknown " + g["id"][3:],
                             kind="person" if name else "unknown",
                             org=clean(d, "org"),
@@ -393,14 +457,27 @@ def main():
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", type=Path, required=True)
+    parser.add_argument("--online", action="store_true")
+    parser.add_argument("--gemini", action="store_true")
     args = parser.parse_args()
+    key = None
+    if args.gemini and not args.online:
+        parser.error("Gemini requires explicit --online mode.")
+    if args.gemini:
+        import getpass
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            key = getpass.getpass("Gemini free-tier key (hidden, Enter to skip): ").strip()
+        if key and (not key.isascii() or not key.isprintable() or " " in key or not 15 <= len(key) <= 256):
+            raise SystemExit("Invalid key format.")
     home = Path.home() / "QuillPairData"
     checkpoint = args.checkpoint
     encoder = Encoder(checkpoint)
     folder = home / "studio-v25" / encoder.version[:16]
     token = secrets.token_urlsafe(32)
     host = "127.0.0.1:48731"
-    app = create_app(folder, encoder, token, host)
+    app = create_app(folder, encoder, token, host, gemini_key=key, allow_network=args.online)
     server = create_server(
         app,
         host="127.0.0.1",
@@ -420,6 +497,7 @@ def main():
     threading.Thread(target=timer, daemon=True).start()
     url = "http://" + host + "/#" + token
     print("QuillPair |", encoder.name, "| vault:", folder)
+    print("Online mode available with consent" if args.online else "Offline mode")
     print("Use Ctrl+C to stop.")
     if not webbrowser.open(url):
         raise SystemExit("Set your default browser and restart Studio.")

@@ -21,7 +21,7 @@ class Security(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.app = create_app(self.root, Encoder(), START["X-QuillPair"], "localhost")
+        self.app = create_app(self.root, Encoder(), START["X-QuillPair"], "localhost", allow_network=True)
         self.owner = self.app.test_client()
         self.other = self.app.test_client()
 

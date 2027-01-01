@@ -21,7 +21,7 @@ class Studio(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.app = create_app(self.root, Encoder(), "demo", "localhost")
+        self.app = create_app(self.root, Encoder(), "demo", "localhost", allow_network=True)
         self.client = self.app.test_client()
         self.headers = {"Origin": "http://localhost", "X-QuillPair": "demo"}
         self.rev = self.post("unlock", password=PASS)["rev"]

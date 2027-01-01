@@ -8,7 +8,10 @@ if not exist "%CKPT%" goto failed
 echo Checking spatial features and temporary encrypted storage...
 "%PY%" -B -m quillpair.studio.check
 if errorlevel 1 goto failed
-"%PY%" -B -m quillpair.studio.server --checkpoint "%CKPT%"
+set "OPTION="
+if /i "%~1"=="online" set "OPTION=--online"
+if /i "%~1"=="gemini" set "OPTION=--online --gemini"
+"%PY%" -B -m quillpair.studio.server --checkpoint "%CKPT%" %OPTION%
 if errorlevel 1 goto failed
 exit /b 0
 :failed

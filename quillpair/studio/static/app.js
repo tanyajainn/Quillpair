@@ -81,8 +81,10 @@ async function api(action, data = {}) {
     throw Error("Session expired.");
   }
   if (!r.ok) {
-    if (r.status === 403)
-      throw Error("Restart Studio and use the browser it opens.");
+    if (r.status === 403) {
+      const message = await r.json().catch(() => ({}));
+      throw Error(message.error || "Access refused. Check the launch mode and browser session.");
+    }
     if (r.status === 413)
       throw Error("The crop is too large. Select a smaller region.");
     throw Error((await r.json()).error);
@@ -104,6 +106,13 @@ $("lock").onclick = lock;
 async function init() {
   info = await api("info");
   token = "";
+  $("geminiBox").hidden = !info.gemini;
+  $("networkHint").hidden = info.online;
+  if (!info.online) {
+    for (const id of ["searchNow","onlineOK","search","web","onlineCatalog","catalogConsent","url"])
+      $(id).disabled = true;
+    $("lensOK").disabled = true;
+  }
   write(
     "gateTitle",
     info.exists ? "Unlock your vault" : "Create a local vault",
@@ -388,6 +397,10 @@ $("scan").onclick = async () => {
     }
     if (same) {
       const group = state.groups.find(g => g.id === scan.rows[0].id);
+      panel.append(make("b",group.name),make("p",[group.org,group.role,group.place].filter(Boolean).join(" · ")));
+      if (Object.keys(group.profiles || {}).length) profiles(panel,group);
+      const seen = group.samples.flatMap(x => [x,...(x.seen || [])]).sort((a,b)=>b.date.localeCompare(a.date));
+      panel.append(make("small","Last seen in " + seen[0].doc + " · " + new Date(seen[0].date).toLocaleString()));
       button(panel, "Log repeat in " + group.id, () => {
         if (confirm("Record this document and time without adding another training example?"))
           return mutate("sighting", {candidate: scan.id, group:group.id, confirmed:true});
@@ -469,7 +482,7 @@ function form(g = null) {
   write("editTitle", g ? "Edit " + g.id : "Create profile");
   $("profile").reset();
   $("person").value = g?.kind === "person" ? g.name : "";
-  for (let k of ["org", "role", "place", "notes"]) $(k).value = g?.[k] || "";
+  for (let k of ["org", "role", "place", "notes", "linkedin", "github"]) $(k).value = g?.[k] || "";
   $("editor").showModal();
 }
 $("create").onclick = () => form();
@@ -478,7 +491,7 @@ $("profile").onsubmit = async (e) => {
   e.preventDefault();
   const fields = { name: $("person").value.trim(), confirmed: true };
   if (!fields.name) return;
-  for (let k of ["org", "role", "place", "notes"]) fields[k] = $(k).value;
+  for (let k of ["org", "role", "place", "notes", "linkedin", "github"]) fields[k] = $(k).value;
   $("save").disabled = true;
   try {
     await mutate(edit ? "edit" : "new", {
@@ -533,6 +546,9 @@ function cards() {
       make("h3", g.name),
       make("p", [g.role, g.org, g.place].filter(Boolean).join(" · ")),
     );
+    if (Object.keys(g.profiles || {}).length) profiles(box,g);
+    if (g.kind === "person") box.append(make("small",g.samples.length >= 5 ? "Five-reference target reached" :
+      (5-g.samples.length) + " more distinct marks for the experimental review rule"));
     if (g.notes) box.append(make("p", g.notes));
     const dates = g.samples.flatMap(s => [s.date, ...(s.seen || []).map(r => r.date)]).sort();
     box.append(make("small", "First seen " + new Date(dates[0]).toLocaleDateString() +
@@ -540,11 +556,25 @@ function cards() {
     for (const source of g.sources || []) {
       const line = row(box,"row spread");
       const ref = make("a", "Context · " + source.title + " ↗");
-      ref.href = source.url;
+      if (info.online) ref.href = source.url;
       ref.target = "_blank";
       ref.rel = "noopener noreferrer";
       line.append(ref);
       button(line,"Remove source", () => mutate("uncite",{group:g.id,entry:source.id,confirmed:true}),"soft");
+    }
+    if (g.kind === "unknown" && state.groups.some(x=>x.kind==="person")) {
+      const bar = row(box,"row entry");
+      const pick = make("select","");
+      pick.setAttribute("aria-label","Resolve "+g.id);
+      pick.add(new Option("Choose an existing profile",""));
+      for (const x of state.groups.filter(x=>x.kind==="person"))
+        pick.add(new Option(x.name+" · "+x.id,x.id));
+      bar.append(pick);
+      button(bar,"Resolve group",async () => {
+        if (!pick.value) throw Error("Select a profile first.");
+        if (confirm("Independently verified every mark? Move "+g.samples.length+" samples, sightings and sources from "+g.id+" to "+pick.selectedOptions[0].text+" and refit local learning?"))
+          await mutate("resolve",{group:g.id,target:pick.value,confirmed:true});
+      },"soft");
     }
     let actions = row(box);
     button(actions, g.kind === "person" ? "Edit" : "Assign identity", () =>
@@ -603,7 +633,7 @@ function refresh() {
       (n === 1 ? " profile · " : " profiles · ") +
       (state.groups.length - n) +
       (state.groups.length-n === 1 ? " unknown · " : " unknowns · ") +
-      info.engine,
+      info.engine + (info.online ? " · Online" : " · Offline"),
   );
   write("count", state.groups.length + (state.groups.length === 1 ? " group" : " groups"));
   cards();
@@ -659,6 +689,28 @@ $("read").onclick = async () => {
 };
 $("query").oninput = $("lang").onchange = () => {
   $("approved").checked = false;
+  $("terms").replaceChildren();
+};
+$("suggest").onclick = async () => {
+  const q = $("query").value.trim();
+  if (!q || !confirm("Send this public organization or place to Gemini? Google may use the text. No personal details.\n\n" + q)) return;
+  const box = $("terms");
+  box.replaceChildren();
+  $("suggest").disabled = true;
+  try {
+    const result = await api("suggest", {query:q, approved:true});
+    if (q !== $("query").value.trim()) return;
+    box.append(make("p","Unverified ideas · " + result.remaining + " attempts left"));
+    for (const term of result.terms) {
+      button(box,term,() => {
+        $("query").value = term;
+        $("query").oninput();
+        $("query").focus();
+      },"soft");
+    }
+  } finally {
+    $("suggest").disabled = false;
+  }
 };
 function query() {
   let q = $("query").value.trim();
@@ -821,10 +873,10 @@ function clearPublic() {
   publicRun++;
   stopBatch = true;
   $("stopBatch").hidden = true;
-  $("batchSearch").disabled = !scan;
+  $("batchSearch").disabled = !scan || !info?.online;
   nextPage = 0;
   $("onlineOK").checked = false;
-  $("discover").disabled = !scan;
+  $("discover").disabled = !scan || !info?.online;
   $("nextBatch").disabled = false;
   $("moreBar").hidden = true;
   $("evidence").replaceChildren();
@@ -835,6 +887,10 @@ function clearPublic() {
   else $("localPreview").removeAttribute("src");
 }
 function external(parent, label, url) {
+  if (!info.online) {
+    parent.append(make("small",label+" · "+url));
+    return;
+  }
   const link = make("a", label + " ↗");
   link.href = url;
   link.target = "_blank";

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>QuillPair Studio 2.8</title>
+    <title>QuillPair Studio 3.0</title>
     <link rel="stylesheet" href="/static/app.css" />
     <script defer src="/static/app.js"></script>
   </head>
@@ -28,7 +28,7 @@
             evidence behind each link.
           </p>
         </div>
-        <small>LOCAL WORKSPACE &nbsp; / &nbsp; 2.8</small>
+        <small>LOCAL WORKSPACE &nbsp; / &nbsp; 3.0</small>
       </div>
       <div class="unlock">
         <form id="login">
@@ -72,6 +72,7 @@
         </div>
         <h1 id="title"></h1>
         <p id="sub"></p>
+        <div id="networkHint" hidden>Offline · Local comparison and memory are available. For public references restart with <code>Start-QuillPair.cmd online</code>.</div>
         <div id="notice" role="alert"></div>
         <section id="compare" class="grid page">
           <article>
@@ -305,6 +306,13 @@
               contains only public context. The chosen search provider will
               receive it and my IP address.</label
             >
+            <details id="geminiBox" hidden>
+              <summary>Gemini · suggest search terms</summary>
+              <p>Only public organizations or places. Google may review and use free inputs. Never send personal names, IDs or private document text.</p>
+              <button type="button" id="suggest">Review text before sending</button>
+              <div id="terms" aria-live="polite"></div>
+              <small>Five requests per launch. Select a phrase, then review it before searching.</small>
+            </details>
             <button class="main wide" id="search">Search Wikipedia ↗</button
             ><button class="wide" id="web">Open Google results ↗</button>
           </article>
@@ -359,6 +367,10 @@
         <div class="row">
           <label>Role<input id="role" maxlength="100" /></label
           ><label>Location<input id="place" maxlength="100" /></label>
+        </div>
+        <div class="row">
+          <label>LinkedIn slug (optional)<input id="linkedin" maxlength="100" placeholder="After /in/" /></label>
+          <label>GitHub (optional)<input id="github" maxlength="39" placeholder="Username only" /></label>
         </div>
         <label
           >Notes and source references<textarea
