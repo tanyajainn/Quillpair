@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 from urllib.parse import quote
+from .discovery import links
 import requests
 
 
@@ -172,6 +173,8 @@ def catalog_rows(data, encoder, candidate):
         matches.append(
             dict(
                 alias=rec["alias"],
+                profiles=links(rec.get("linkedin"),rec.get("github")),
+                exact=candidate["fingerprint"] == sample["fingerprint"],
                 preview=sample["preview"],
                 score=float(
                     np.clip(np.dot(candidate["vector"], sample["vector"]), -1, 1)

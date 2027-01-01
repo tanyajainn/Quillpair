@@ -193,7 +193,7 @@ class Studio(unittest.TestCase):
             path,
         )
         v = Encoder(path).extract(FIXTURES[0]["png"])["vector"]
-        self.assertEqual(len(v), 128)
+        self.assertEqual(len(v), 4224)
         self.assertAlmostEqual(np.linalg.norm(v), 1, 5)
 
     def test_refit_and_rollback(self):
@@ -226,3 +226,30 @@ class Studio(unittest.TestCase):
         with Image.open("examples/fictional-letter.png") as image:
             text = ocr(image)
         self.assertIn("university", text.lower())
+
+    def test_seen_and_undo(self):
+        g=self.add()
+        scan=self.sample()
+        self.assertEqual(scan["decision"]["status"],"repeat")
+        self.post("sighting",400,rev=self.rev,group=g["id"],candidate=scan["id"])
+        r=self.post("sighting",rev=self.rev,group=g["id"],candidate=scan["id"],confirmed=True)
+        self.assertEqual(len(r["groups"][0]["samples"]),1)
+        s=r["groups"][0]["samples"][0]
+        r=self.post("forget",rev=r["rev"],group=g["id"],sample=s["id"],entry=s["seen"][0]["id"],confirmed=True)
+        self.assertEqual(r["groups"][0]["samples"][0]["seen"],[])
+        self.post("sighting",400,rev=r["rev"],group=g["id"],candidate=self.sample(1)["id"],confirmed=True)
+
+    def test_correction(self):
+        g=self.add(name="Demo")
+        r=self.post("link",rev=self.rev,group=g["id"],candidate=self.sample(1)["id"],confirmed=True)
+        r=self.post("split",rev=r["rev"],group=g["id"],sample=g["samples"][0]["id"],confirmed=True)
+        self.assertEqual([x["kind"] for x in r["groups"]],["person","unknown"])
+        r=self.post("undo_name",rev=r["rev"],group=g["id"],confirmed=True)
+        self.assertEqual(r["groups"][0]["kind"],"unknown")
+
+    def test_context(self):
+        g=self.add()
+        self.post("cite",400,rev=self.rev,group=g["id"],title="Example",url="https://example.org/",confirmed=True)
+        r=self.post("cite",rev=self.rev,group=g["id"],title="Example",url="https://en.wikipedia.org/wiki/Example",confirmed=True)
+        r=self.post("uncite",rev=r["rev"],group=g["id"],entry=r["groups"][0]["sources"][0]["id"],confirmed=True)
+        self.assertEqual(r["groups"][0]["sources"],[])

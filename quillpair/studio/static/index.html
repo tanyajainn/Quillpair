@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>QuillPair Studio</title>
+    <title>QuillPair Studio 2.6</title>
     <link rel="stylesheet" href="/static/app.css" />
     <script defer src="/static/app.js"></script>
   </head>
@@ -28,7 +28,7 @@
             evidence behind each link.
           </p>
         </div>
-        <small>LOCAL WORKSPACE &nbsp; / &nbsp; 0.3</small>
+        <small>LOCAL WORKSPACE &nbsp; / &nbsp; 2.6</small>
       </div>
       <div class="unlock">
         <form id="login">
@@ -60,7 +60,7 @@
         <nav>
           <button data-page="compare">Compare</button
           ><button data-page="library">Collection</button
-          ><button data-page="research">Research</button
+          ><button data-page="research">Discover</button
           ><button data-page="activity">Learning &amp; log</button>
         </nav>
         <button id="lock">Lock vault</button>
@@ -137,11 +137,12 @@
               <div class="preview">
                 <img id="sample" alt="Selected signature" />
               </div>
-              <div id="verdict"></div>
+              <div id="verdict" aria-live="polite"></div>
               <div class="row">
                 <button class="main" id="create">New profile</button
                 ><button id="unknown">Save unknown</button>
               </div>
+              <button id="discoverLink" class="wide">Search public references ↗</button>
               <div id="ranks"></div>
             </div>
           </article>
@@ -161,8 +162,44 @@
           <div class="grid" id="cards"></div>
         </section>
         <section id="research" class="page grid" hidden>
+          <article class="catalog discover">
+            <div class="row spread">
+              <div class="eyebrow">PART B &nbsp; / &nbsp; PUBLIC REFERENCES</div>
+              <small class="localchip">Image stays on this device</small>
+            </div>
+            <div class="onlinegrid">
+              <div>
+                <h2>Search by signature</h2>
+                <p>Download a small set of public signature images from Wikimedia and compare them here. No local profile is required.</p>
+                <div id="emptyOnline">Select a crop and press Compare signature first.
+                  <button data-page="compare" class="soft">Choose image</button>
+                </div>
+                <div id="localMark" hidden>
+                  <img alt="Your normalized crop" id="localPreview"/>
+                  <small id="picked"></small>
+                </div>
+              </div>
+              <div>
+                <label>Reference collection
+                  <select id="scope">
+                    <option value="profiles">Wikidata · LinkedIn or GitHub listed</option>
+                    <option value="all">Wikidata · All signature records</option>
+                  </select>
+                </label>
+                <label class="check"><input id="onlineOK" type="checkbox"/>I have permission to compare this image. Wikimedia receives the collection request and my IP address.</label>
+                <button class="main wide" id="discover">Search public references →</button>
+                <small>12 records per page · up to 10 pages per collection. Pages are independent of your image. No web-wide search.</small>
+              </div>
+            </div>
+            <div id="progress" role="status" aria-live="polite"></div>
+            <div id="evidence"></div>
+            <div class="row spread" id="moreBar" hidden>
+              <button id="nextBatch">Compare next 12</button>
+              <button class="soft" id="clearHits">Clear results</button>
+            </div>
+          </article>
           <article class="catalog">
-            <h3>External signature collections</h3>
+            <h3>Authorized catalogs</h3>
             <p>
               Compare the current crop with an authorized reference collection.
               The app downloads a small catalog from GitHub and compares the
@@ -171,7 +208,7 @@
             </p>
             <div class="row">
               <button id="demoCatalog">Try local demo</button
-              ><small id="picked"></small>
+              >
             </div>
             <details>
               <summary>Use an online catalog</summary>
