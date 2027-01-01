@@ -51,6 +51,16 @@ def ocr(image):
 
 
 def lookup(query, lang):
+    for attempt in range(2):
+        try:
+            return _lookup(query, lang)
+        except ValueError as exc:
+            if attempt or not isinstance(exc.__cause__, (requests.Timeout,requests.ConnectionError)):
+                raise
+            time.sleep(.4)
+
+
+def _lookup(query, lang):
     if lang not in (
         "en",
         "de",
@@ -79,13 +89,13 @@ def lookup(query, lang):
                 generator="search",
                 gsrsearch=query,
                 gsrlimit=5,
-                prop="extracts",
+                prop="extracts|pageprops", ppprop="wikibase_item",
                 exintro=1,
                 explaintext=1,
                 exchars=260,
                 exlimit=5,
             ),
-            stream=True, timeout=(3, 7),
+            stream=True, timeout=(8, 10),
             allow_redirects=False,
             headers={
                 "User-Agent": "QuillPairResearch/0.3 (https://github.com/tanyajainn/Quillpair)"
@@ -108,6 +118,7 @@ def lookup(query, lang):
         return [
             dict(
                 title=p["title"],
+                item=p.get("pageprops",{}).get("wikibase_item",""),
                 text=p.get("extract", "")[:400],
                 url=host + "/wiki/" + quote(p["title"].replace(" ", "_"), safe=""),
             )

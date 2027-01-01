@@ -78,9 +78,9 @@ class BrowserGuard:
                 self.rotate()
             # Locking the vault always remains possible.
             allowed = action == "lock" or self.limit("api", 120, now)
-            if action in ("discover","lookup","catalog","suggest"):
+            if action in ("discover","lookup","catalog","suggest","public-cards"):
                 allowed = allowed and self.limit("remote", 12, now)
-            elif action in ("scan","ocr"):
+            elif action in ("scan","ocr","lettering"):
                 allowed = allowed and self.limit("images", 30, now)
             elif action == "unlock":
                 allowed = allowed and self.limit("unlock", 8, now)

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>QuillPair Studio 3.0</title>
+    <title>QuillPair Studio 3.4</title>
     <link rel="stylesheet" href="/static/app.css" />
     <script defer src="/static/app.js"></script>
   </head>
@@ -28,7 +28,7 @@
             evidence behind each link.
           </p>
         </div>
-        <small>LOCAL WORKSPACE &nbsp; / &nbsp; 3.0</small>
+        <small>LOCAL WORKSPACE &nbsp; / &nbsp; 3.4</small>
       </div>
       <div class="unlock">
         <form id="login">
@@ -118,6 +118,14 @@
               ><input id="permission" type="checkbox" /> I have permission to
               compare and store this sample.</label
             >
+            <button class="wide" id="lensDirect" hidden>Preview crop for Google Lens ↗</button>
+            <dialog id="cropLens">
+              <h3>Search the selected image</h3>
+              <p>This preview contains the selected pixels. Only share an image you have permission to send to Google.</p>
+              <img id="directPreview" alt="Your selected crop for Google Lens">
+              <p>In Chrome, right-click this preview and choose <b>Search with Google Lens</b>. Google receives the image when you search. Results open in Chrome.</p>
+              <button id="closeDirect">Close preview</button>
+            </dialog>
             <button class="main wide" id="scan">Compare signature →</button>
             <button class="wide" id="read">Read selected text locally</button>
           </article>
@@ -138,6 +146,7 @@
               <div class="preview">
                 <img id="sample" alt="Selected signature" />
               </div>
+              <small id="cleanup"></small>
               <div id="myMatch" hidden></div>
               <div id="verdict" aria-live="polite"></div>
               <div class="row">
@@ -181,9 +190,20 @@
           </article>
         </section>
         <section id="research" class="page grid" hidden>
+          <article class="catalog" id="wordsPanel" hidden>
+            <div class="eyebrow">PART B / READ VISIBLE LETTERS</div>
+            <h2>Search the writing</h2>
+            <p>Read a legible name locally, even when the artwork differs from the public autograph. Check the spelling before sharing it. A name on an image cannot verify the signer.</p>
+            <button id="readLetters" class="main">Read lettering locally</button>
+            <p id="wordsStatus" role="status"></p>
+            <div class="row" id="wordChoices"></div>
+            <label>Public search text<input id="wordText" maxlength="80" autocomplete="off"></label>
+            <button id="findWords">Find public sources</button>
+            <div id="wordResults"></div>
+          </article>
           <article class="catalog discover">
             <div class="row spread">
-              <div class="eyebrow">PART B &nbsp; / &nbsp; PUBLIC REFERENCES</div>
+              <div class="eyebrow">PART B &nbsp; / &nbsp; PUBLIC REFERENCES · 3.4</div>
               <small class="localchip">Image stays on this device</small>
             </div>
             <div class="onlinegrid">
@@ -202,6 +222,7 @@
                 <label>Reference collection
                   <select id="scope">
                     <option value="profiles">Wikidata · LinkedIn or GitHub listed</option>
+                    <option value="linkedin">Wikidata · LinkedIn listed</option>
                     <option value="all">Wikidata · All signature records</option>
                   </select>
                 </label>
@@ -212,6 +233,17 @@
                 <small>12 records per page · up to 10 pages per collection. Pages are independent of your image. No web-wide search.</small>
               </div>
             </div>
+            <div id="myEvidence" class="outcome" hidden></div>
+            <details id="accountPanel">
+              <summary>Check a specific LinkedIn or GitHub account</summary>
+              <p>Check whether Wikidata lists a signature for a public handle. This bypasses the ten-page sample. Use your own account or a permitted public reference.</p>
+              <div class="onlinegrid">
+                <label>Service<select id="service"><option value="my_linkedin">LinkedIn</option><option value="my_github">GitHub</option></select></label>
+                <label>Public handle<input id="handle" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Handle only, without the URL" /></label>
+              </div>
+              <button id="lookupAccount" class="main">Check published signature</button>
+              <p>After confirmation Wikidata receives the handle, service and IP address. The signature stays local.</p>
+            </details>
             <div id="progress" role="status" aria-live="polite"></div>
             <div id="evidence"></div>
             <div class="row spread" id="moreBar" hidden>

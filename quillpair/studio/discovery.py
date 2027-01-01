@@ -8,7 +8,7 @@ from urllib.parse import quote, unquote, urlsplit
 import numpy as np
 import requests
 
-AGENT = "QuillPair/2.6 (https://github.com/tanyajainn/Quillpair)"
+AGENT = "QuillPair/3.1 (https://github.com/tanyajainn/Quillpair)"
 WD = "https://query.wikidata.org/sparql"
 COMMONS = "https://commons.wikimedia.org/w/api.php"
 BATCH = 12
@@ -54,12 +54,26 @@ def _download(url, params):
         raise ValueError("Could not reach Wikimedia. Check your connection and retry.") from exc
 
 
-def query_for(mode, page):
+def query_for(mode, page, account=None):
     if type(page) is not int or not 0 <= page < PAGES:
         raise ValueError("Invalid page.")
-    if mode not in ("profiles","all"):
+    if mode in ("my_linkedin", "my_github"):
+        linkedin = mode == "my_linkedin"
+        valid = links(account, None) if linkedin else links(None, account)
+        if page != 0 or not valid:
+            raise ValueError("Use the account handle only, without a URL.")
+        prop = "P6634" if linkedin else "P2037"
+        return """SELECT DISTINCT ?person ?mark ?personLabel ?linkedin ?github WHERE {
+ ?person wdt:%s %s ; wdt:P109 ?mark .
+ OPTIONAL { ?person wdt:P6634 ?linkedin . }
+ OPTIONAL { ?person wdt:P2037 ?github . }
+ SERVICE wikibase:label { bd:serviceParam wikibase:language "en,mul". }
+} ORDER BY ?person ?mark LIMIT 12""" % (prop, json.dumps(account))
+    if mode not in ("profiles","all","linkedin"):
         raise ValueError("Invalid collection.")
     condition = "?person (wdt:P6634|wdt:P2037) ?account ." if mode == "profiles" else ""
+    if mode == "linkedin":
+        condition = "?person wdt:P6634 ?account ."
     return """SELECT DISTINCT ?person ?mark ?personLabel ?linkedin ?github WHERE {
  { SELECT DISTINCT ?person ?mark WHERE { ?person wdt:P109 ?mark .%s } ORDER BY ?person ?mark LIMIT %d OFFSET %d }
  OPTIONAL { ?person wdt:P6634 ?linkedin . }
@@ -101,8 +115,8 @@ def parse_rows(rows):
     return list(entries.values())[:BATCH]
 
 
-def load_public(mode, page, encoder):
-    sparql = query_for(mode,page)
+def load_public(mode, page, encoder, account=None):
+    sparql = query_for(mode,page,account)
     try:
         response = json.loads(fetch(WD, dict(query=sparql,format="json")))
         refs = parse_rows(response["results"]["bindings"])
@@ -151,4 +165,4 @@ def rank(refs, candidate):
         previous = rows.get(item["qid"])
         if previous is None or (item["exact"],item["score"])>(previous["exact"],previous["score"]):
             rows[item["qid"]] = item
-    return sorted(rows.values(),key=lambda x:(x["exact"],x["score"]),reverse=True)[:5]
+    return sorted(rows.values(),key=lambda x:(x["exact"],x["score"]),reverse=True)[:BATCH*PAGES]

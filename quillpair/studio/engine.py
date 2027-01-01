@@ -1,5 +1,6 @@
 """Feature extraction and conservative, reversible local learning."""
 
+from quillpair.preprocessing.denoise import adaptive_denoise
 from .spatial import binding, embed
 import base64
 import hashlib
@@ -58,7 +59,7 @@ class Encoder:
             if data["embedding_dim"] != 128 or data["epoch"] != 7:
                 raise ValueError("Expected the V2 epoch 7 checkpoint with 128 global features.")
             self.version = binding(hashlib.sha256(path.read_bytes()).hexdigest())
-            self.name = f"V3.0 · 4×8 spatial CNN / epoch {int(data['epoch'])}"
+            self.name = f"V3.4 · 4×8 spatial CNN / epoch {int(data['epoch'])}"
 
     def vector(self, pixels):
         if self.model is not None:
@@ -78,9 +79,31 @@ class Encoder:
         return unit(v).tolist()
 
     def extract(self, raw):
+        return self.scan(raw)[0]
+
+    def scan(self, raw, existing=()):
         gray = np.asarray(read_image(raw).convert("L"))
         if min(gray.shape) < 31 or np.ptp(gray) < 18:
             raise ValueError("Choose a larger crop with visible dark strokes.")
+        filtered, decision = adaptive_denoise(gray)
+        # Vault records from before adaptive cleanup may use the unfiltered mask.
+        if decision == "median3" and existing:
+            try:
+                old = self.normalize(gray)
+            except ValueError:
+                pass
+            else:
+                if hashlib.sha256(old.tobytes()).hexdigest() in existing:
+                    filtered, decision = gray, "legacy"
+        pixels = self.normalize(filtered)
+        return dict(
+            preview=pack(255 - pixels),
+            vector=self.vector(pixels),
+            fingerprint=hashlib.sha256(pixels.tobytes()).hexdigest(),
+        ), decision
+
+    @staticmethod
+    def normalize(gray):
         binary = threshold_image(gray, method="adaptive")
         coverage = np.mean(binary > 0)
         if coverage < 0.001 or coverage > 0.42:
@@ -88,12 +111,7 @@ class Encoder:
         cropped = crop_signature(binary)
         if min(cropped.shape) < 18:
             raise ValueError("Too little ink. Choose a larger sample.")
-        pixels = normalize_signature(cropped)
-        return dict(
-            preview=pack(255 - pixels),
-            vector=self.vector(pixels),
-            fingerprint=hashlib.sha256(pixels.tobytes()).hexdigest(),
-        )
+        return normalize_signature(cropped)
 
 
 def learn(groups, enabled=True):

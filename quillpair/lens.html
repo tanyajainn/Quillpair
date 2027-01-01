@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src blob: data:; base-uri 'none'; form-action 'none'">
+<title>QuillPair · Visual search</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7f2;color:#102f31;font:16px/1.55 system-ui}
+header{background:#103033;color:white;padding:20px 6%;font:bold 27px Georgia}header span{color:#c1f490;font:13px monospace;float:right;margin:9px 0}
+main{max-width:1150px;margin:5vh auto;padding:0 5%}h1,h2{font:normal clamp(32px,4vw,50px) Georgia;margin:0 0 10px}h2{font-size:26px}p{margin:6px 0 20px;color:#465e60}
+section{display:grid;grid-template-columns:1.25fr 1fr;gap:22px}article{border:1px solid #d9dfd7;background:white;border-radius:18px;padding:24px;min-width:0}
+#drop,#preview{display:grid;place-items:center;min-height:220px;border:1px dashed #93aba1;border-radius:12px;background:#f9fbf8;margin:18px 0;overflow:hidden;text-align:center}
+canvas,img{max-width:100%;max-height:50vh;display:block;min-width:0}canvas{cursor:crosshair;touch-action:none}
+button{background:#eaf2e8;color:#105947;border:none;border-radius:9px;cursor:pointer;padding:13px 16px;font-weight:600;margin:4px 4px 4px 0}button:disabled{opacity:.5;cursor:default}#go{display:block;background:#125f50;color:white;width:100%;margin:18px 0;font-size:16px}
+[hidden]{display:none!important}label,small{font-size:14px}input{accent-color:#125f50}#status{color:#125f50;font-weight:600}a{color:#125f50}
+@media(max-width:740px){section{grid-template-columns:1fr}header span{font-size:10px}}
+</style>
+<header>QuillPair <span>PART B &nbsp; / &nbsp; VISUAL SEARCH</span></header>
+<main><h1>Find this image online</h1><p>Choose a signature or document. Drag around the part you want Google to see.</p>
+<section><article><h2>1. Select a crop</h2>
+<div id="drop"><div id="hint">Drop an image or paste with Ctrl+V<br><small>PNG, JPEG or WebP · up to 12 MB</small></div><canvas hidden></canvas></div>
+<input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden>
+<button id="choose">Choose image</button><button id="full" disabled>Full image</button><button id="clear">Clear</button>
+<p><small>QuillPair keeps this selection in memory. No registration, profile or vault is needed.</small></p></article>
+<article><h2>2. Review before sharing</h2><div id="preview"><span id="empty">Your crop will appear here</span><img hidden alt="Selected image for Google Lens"></div>
+<label><input id="ok" type="checkbox" disabled> I have permission to send this preview to Google. Google receives the image and my IP address.</label>
+<button id="go" disabled>Search with Google Lens ↗</button><p role="status" id="status"></p>
+<small id="manual">Chrome shortcut · Right-click the preview and select “Search with Google Lens”. Results can include lookalikes. A page containing an image does not prove who signed it.</small>
+</article></section></main>
+<script>
+const $=id=>document.getElementById(id), canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d'), img=document.querySelector('img');
+let src, start, job, busy=false, generation=0, connected=false;
+function reset(){
+ job=null; $('ok').checked=false; $('ok').disabled=true; $('go').disabled=true;
+ img.hidden=true;img.removeAttribute('src');$('empty').hidden=false;$('status').textContent='';
+}
+function clearAll(){
+ generation++;reset();start=null;src=null;canvas.width=canvas.height=0;canvas.hidden=true;$('hint').hidden=false;$('full').disabled=true;$('file').value='';
+}
+function show(x,y,w,h){
+ reset();ctx.drawImage(src,0,0);
+ if(w<16||h<16){$('status').textContent='Select a larger area.';return}
+ const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(src,x,y,w,h,0,0,w,h);
+ img.src=c.toDataURL('image/png');img.hidden=false;$('empty').hidden=true;$('ok').disabled=busy;
+ ctx.strokeStyle='#14865b';ctx.lineWidth=3;ctx.strokeRect(x,y,w,h);
+}
+async function load(f){
+ if(!f)return;clearAll();const id=generation;
+ try{
+ if(f.size>12000000||!['image/png','image/jpeg','image/webp'].includes(f.type))throw Error();
+ const b=await createImageBitmap(f);
+ if(id!==generation){b.close();return}
+ if(b.width*b.height>24000000){b.close();throw Error()}
+ const k=Math.min(1,1600/Math.max(b.width,b.height));
+ src=document.createElement('canvas');canvas.width=src.width=Math.round(b.width*k);canvas.height=src.height=Math.round(b.height*k);
+ const g=src.getContext('2d');g.fillStyle='white';g.fillRect(0,0,src.width,src.height);g.drawImage(b,0,0,src.width,src.height);b.close();
+ canvas.hidden=false;$('hint').hidden=true;$('full').disabled=false;show(0,0,src.width,src.height);
+ } catch {if(id===generation){clearAll();$('status').textContent='Choose a valid image under 12 MB and 24 megapixels.'}}
+}
+$('choose').onclick=()=>$('file').click();$('file').onchange=e=>load(e.target.files[0]);$('clear').onclick=clearAll;
+$('full').onclick=()=>show(0,0,src.width,src.height);
+window.ondragover=e=>e.preventDefault();window.ondrop=e=>{e.preventDefault();load(e.dataTransfer.files[0])};
+window.onpaste=e=>load(e.clipboardData.files[0]);
+function point(e){const r=canvas.getBoundingClientRect();return [Math.round(canvas.width*Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))),Math.round(canvas.height*Math.max(0,Math.min(1,(e.clientY-r.top)/r.height)))]}
+function box(e){const [x,y]=point(e),[a,b]=start;return [Math.min(x,a),Math.min(y,b),Math.abs(x-a),Math.abs(y-b)]}
+canvas.onpointerdown=e=>{if(e.button!==0)return;reset();start=point(e);canvas.setPointerCapture(e.pointerId)};
+canvas.onpointermove=e=>{if(start){ctx.drawImage(src,0,0);ctx.strokeRect(...box(e))}};
+canvas.onpointerup=e=>{if(start){show(...box(e));start=null}};
+canvas.onpointercancel=()=>{start=null;reset()};
+$('ok').onchange=()=>{$('go').disabled=busy||!$('ok').checked};
+$('go').onclick=()=>{
+ if(busy||img.hidden||!$('ok').checked)return;
+ if(!connected){$('status').textContent='Right-click the preview and choose Search with Google Lens, or launch Start-Lens.cmd for the automatic handoff.';return}
+ busy=true;job=img.src.split(',')[1];$('go').disabled=$('ok').disabled=true;$('ok').checked=false;$('status').textContent='Opening Google image search…';
+};
+window.takeApprovedCrop=()=>{connected=true;const current=job;job=null;return current};
+window.finishSearch=msg=>{busy=false;$('ok').disabled=img.hidden;if(!img.hidden)$('status').textContent=msg};
+clearAll();
+</script></html>

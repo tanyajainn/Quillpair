@@ -93,7 +93,7 @@ def create_app(folder, encoder, token, host, gemini_key=None, *, allow_network=F
     def network_policy():
         if allow_network is True:
             return
-        if (request.path in {"/api/discover", "/api/lookup", "/api/suggest"}
+        if (request.path in {"/api/discover", "/api/public-cards", "/api/lookup", "/api/suggest"}
                 or (request.path == "/api/catalog" and request.get_json().get("url"))):
             return jsonify(error="Offline mode. Stop Studio and run Start-QuillPair.cmd online."), 403
 
@@ -125,6 +125,67 @@ def create_app(folder, encoder, token, host, gemini_key=None, *, allow_network=F
                 return jsonify(error="Session changed."), 401
             return jsonify(terms=terms, remaining=attempts)
 
+    reading = threading.Lock()
+
+    card_lookup = threading.Lock()
+
+    @app.post("/api/public-cards")
+    def public_cards():
+        from .public_cards import search_cards
+        data = request.get_json()
+        with mutex:
+            expire()
+            if not browser.current() or vault.data is None:
+                return jsonify(error="Unlock Studio first."),401
+            selected = session["candidate"]
+            if (not selected or not isinstance(data,dict)
+                    or set(data) != {"candidate","query","approved"}
+                    or data["candidate"] != selected["id"] or data["approved"] is not True):
+                return jsonify(error="Review this scan and approve the search first."),400
+            text = data["query"]
+            if (not isinstance(text,str) or not 2 <= len(text.strip()) <= 80
+                    or len(text)>80 or not text.isprintable() or not any(c.isalpha() for c in text)
+                    or any(c in text for c in "@<>/:")):
+                return jsonify(error="Use a short public name without URLs or contact details."),400
+            if not card_lookup.acquire(blocking=False):
+                return jsonify(error="Search already running."),409
+        try:
+            result = search_cards(text.strip())
+        except ValueError as exc:
+            return jsonify(error=str(exc)),400
+        finally:
+            card_lookup.release()
+        with mutex:
+            expire()
+            if not browser.current() or vault.data is None or session["candidate"] is not selected:
+                return jsonify(error="Scan expired or changed."),409
+            return jsonify(result)
+
+    @app.post("/api/lettering")
+    def lettering():
+        from .lettering import transcribe
+        data = request.get_json()
+        with mutex:
+            expire()
+            if not browser.current() or vault.data is None:
+                return jsonify(error="Unlock Studio first."),401
+            selected = session["candidate"]
+            if not selected or not isinstance(data,dict) or data.get("candidate") != selected["id"]:
+                return jsonify(error="Compare a crop first."),400
+            if not reading.acquire(blocking=False):
+                return jsonify(error="Reading another crop."),409
+        try:
+            terms = transcribe(selected["preview"])
+        except (ImportError, OSError, RuntimeError, ValueError, TypeError):
+            return jsonify(error="Reader unavailable. Run Setup-Lettering.cmd and restart Studio."),400
+        finally:
+            reading.release()
+        with mutex:
+            expire()
+            if not browser.current() or vault.data is None or session["candidate"] is not selected:
+                return jsonify(error="Crop changed. Compare again."),409
+            return jsonify(terms=terms)
+
     @app.post("/api/discover")
     def discover():
         data = request.get_json()
@@ -133,7 +194,11 @@ def create_app(folder, encoder, token, host, gemini_key=None, *, allow_network=F
         mode = data.get("mode")
         index = data.get("index")
         try:
-            query_for(mode, index)
+            targeted = mode in ("my_linkedin", "my_github")
+            account = clean(data, "account") if targeted else None
+            query_for(mode, index, account)
+            if targeted and data.get("share_handle") is not True:
+                raise ValueError("Approve sharing the public handle with Wikidata.")
         except ValueError as exc:
             return jsonify(error=str(exc)),400
         with mutex:
@@ -148,17 +213,24 @@ def create_app(folder, encoder, token, host, gemini_key=None, *, allow_network=F
             if data.get("approved") is not True:
                 return jsonify(error="Approve public reference downloads first."),400
             session["last"] = time.monotonic()
-            missing = (mode,index) not in cache
+            missing = targeted or (mode,index) not in cache
             if missing and not downloading.acquire(blocking=False):
                 return jsonify(error="A reference download is already running."),409
         # Let lock/discard/expiry proceed during slow network requests.
         try:
-            if missing:
+            if targeted:
+                fetched = load_public(mode,index,encoder,account)
+            elif missing:
                 fetched = load_public(mode,index,encoder)
             with mutex:
                 expire()
                 if vault.data is None or session["candidate"] is not candidate:
                     return jsonify(error="Scan expired or changed. Start again."),409
+                if targeted:
+                    refs, requested = fetched
+                    return jsonify(results=rank(refs, candidate), compared=len(refs),
+                                   requested=requested, more=False, page=1,
+                                   targeted=True, cached=False)
                 if missing:
                     cache[mode,index] = fetched
                 pages = [cache[mode,i] for i in range(index+1) if (mode,i) in cache]
@@ -249,7 +321,9 @@ def create_app(folder, encoder, token, host, gemini_key=None, *, allow_network=F
                     session["candidate"] = None
                     if d.get("permission") is not True:
                         raise ValueError("Permission is required.")
-                    sample = encoder.extract(d.get("image"))
+                    existing = set(vault.data.get("card", {}).get("prints", []))
+                    existing.update(s["fingerprint"] for g in vault.data["groups"] for s in g["samples"])
+                    sample, cleanup = encoder.scan(d.get("image"), existing)
                     sample.update(
                         id=secrets.token_hex(8),
                         doc=clean(d, "doc", 60) or "Untitled",
@@ -262,6 +336,7 @@ def create_app(folder, encoder, token, host, gemini_key=None, *, allow_network=F
                     card = vault.data.get("card", {})
                     saved = sample["fingerprint"] in card.get("prints", [])
                     return jsonify(
+                        cleanup=cleanup,
                         personal=links(card.get("linkedin"), card.get("github")) if saved else {},
                         decision=review(rows, groups, encoder.model is not None),
                         id=sample["id"],
