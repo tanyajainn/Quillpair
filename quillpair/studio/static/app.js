@@ -105,6 +105,7 @@ async function lock() {
 $("lock").onclick = lock;
 async function init() {
   info = await api("info");
+  $("lensDirect").hidden = !info.online;
   token = "";
   $("geminiBox").hidden = !info.gemini;
   $("networkHint").hidden = info.online;
@@ -130,7 +131,9 @@ async function init() {
     "model",
     info.engine +
       " · " +
-      (info.engine.includes("CNN")
+      (info.engine.startsWith("Synthetic CNN")
+        ? "Generated curves only. Separate local demo collection. Use fictional samples."
+        : info.engine.includes("CNN")
         ? "V2 checkpoint with 4,224 features. Suggestions require independent review."
         : "Visual features only. No checkpoint loaded."),
   );
@@ -176,9 +179,16 @@ document
   .querySelectorAll("[data-page]")
   .forEach((e) => (e.onclick = () => page(e.dataset.page)));
 function invalidate() {
+  $("cropLens").close();
+  $("directPreview").removeAttribute("src");
   $("remoteResults").replaceChildren();
   write("picked", "Choose a mark in Compare first.");
   scan = null;
+  resetWords();
+  $("myEvidence").replaceChildren();
+  $("myEvidence").hidden = true;
+  $("handle").value = "";
+  $("accountPanel").open = false;
   clearPublic();
   $("sample").removeAttribute("src");
   $("results").hidden = true;
@@ -351,6 +361,13 @@ function crop() {
   g.drawImage(raw, x, y, w, h, 0, 0, w, h);
   return c.toDataURL().split(",")[1];
 }
+$("lensDirect").onclick = () => {
+  if (!info?.online) return;
+  $("directPreview").src = "data:image/png;base64," + crop();
+  $("cropLens").showModal();
+};
+$("closeDirect").onclick = () => $("cropLens").close();
+$("cropLens").onclose = () => $("directPreview").removeAttribute("src");
 $("scan").onclick = async () => {
   invalidate();
   if (!$("permission").checked)
@@ -366,6 +383,14 @@ $("scan").onclick = async () => {
     });
     if (id !== generation) return;
     scan = result;
+    resetWords();
+    write("cleanup", ({
+      thin: "Thin strokes detected · preserved original",
+      clean: "Low impulse noise · preserved original",
+      uncertain: "Uncertain stroke width · preserved original",
+      median3: "Impulse noise detected · applied 3 × 3 median filter",
+      legacy: "Existing saved copy · kept original processing"
+    })[scan.cleanup] || "");
     renderCard();
     clearPublic();
     write("picked", "Current crop: " + ($("doc").value || "Untitled"));
@@ -818,6 +843,14 @@ function renderCard() {
       profiles(box,{profiles:scan.personal});
     }
   }
+  const personal = $("myEvidence");
+  personal.replaceChildren();
+  personal.hidden = !matched;
+  if (matched) {
+    personal.append(make("strong","Exact repeat on your private card"),
+      make("p","You saved these links locally. They are separate from online results."));
+    profiles(personal,{profiles:scan.personal});
+  }
   $("cardStatus").append(make("p",size + "/5 saved" +
     (!scan ? " · Compare your own signature first." : size && !matched ? " · No exact repeat." : "")));
 }
@@ -906,19 +939,102 @@ function profiles(parent, item) {
   const links = row(parent, "row social");
   for (const [label, url] of social) external(links, label, url);
 }
+function resetWords() {
+  $("wordsPanel").hidden = !scan;
+  $("wordText").value = "";
+  $("wordChoices").replaceChildren();
+  $("wordResults").replaceChildren();
+  $("findWords").disabled = !info?.online;
+  write("wordsStatus","");
+}
+$("wordText").oninput = () => $("wordResults").replaceChildren();
+$("readLetters").onclick = async () => {
+  if (!scan) return;
+  const id = scan.id;
+  resetWords();
+  $("readLetters").disabled = true;
+  write("wordsStatus","Reading locally. The first load can take a moment…");
+  try {
+    const {terms} = await api("lettering",{candidate:id});
+    if (scan?.id !== id) return;
+    $("wordText").value = terms[0] || "";
+    write("wordsStatus",terms.length ? "Possible readings · correct the text if needed." : "No readable text. Try the full word with a little space around it.");
+    for (const term of terms) button($("wordChoices"),term,()=>{
+      $("wordText").value = term;
+      $("wordText").oninput();
+    },"soft");
+  } catch (e) {
+    if (scan?.id === id) write("wordsStatus",e.message);
+  } finally { $("readLetters").disabled = false; }
+};
+$("findWords").onclick = async () => {
+  const id = scan?.id;
+  const q = $("wordText").value.trim();
+  const box = $("wordResults");
+  if (!id || !info?.online || q.length < 2) return write("wordsStatus","Enter public text in online mode.");
+  if (!confirm("Send this text to Wikipedia and look up returned public IDs on Wikidata? “" + q + "”")) return;
+  box.replaceChildren();
+  $("findWords").disabled = true;
+  write("wordsStatus","Checking public sources…");
+  try {
+    const data = await api("public-cards",{query:q,candidate:id,approved:true});
+    if (id !== scan?.id || q !== $("wordText").value.trim()) return;
+    box.append(make("small",data.status+" Text search cannot verify a signer."));
+    if (data.suggestion) button(box,"Use spelling · "+data.suggestion,()=>{
+      $("wordText").value=data.suggestion;
+      $("wordText").oninput();
+    },"soft");
+    const other=make("details","");
+    other.append(make("summary","Other search results"));
+    let extra=0;
+    for (const result of data.results) {
+      const primary=result.person && result.similarity >= 0.8;
+      if (!primary) extra++;
+      const panel=row(primary ? box : other,"outcome");
+      panel.append(make("small",result.person ? "Person listed on Wikidata" : "Wikipedia article"),
+        make("h3",result.title),make("p",result.text));
+      const sources=row(panel,"row links");
+      external(sources,"Wikipedia",result.url);
+      if (result.source) external(sources,"Wikidata",result.source);
+      if (result.person && Object.keys(result.accounts).length) {
+        panel.append(make("small","Public links from Wikidata · ownership unverified"));
+        const links=row(panel,"row social");
+        for (const [key,url] of Object.entries(result.accounts))
+          external(links,key==="Website" ? new URL(url).hostname : key,url);
+      }
+    }
+    if (extra) {
+      other.open=extra===data.results.length;
+      box.append(other);
+    }
+    if (!data.results.length) box.append(make("p","No articles found. Check the spelling."));
+  } catch(e) {
+    if (id === scan?.id && q === $("wordText").value.trim()) {
+      box.append(make("p",e.message));
+      external(box,"Search Wikipedia in browser","https://en.wikipedia.org/wiki/Special:Search?search="+encodeURIComponent(q));
+    }
+  } finally { if (scan?.id === id) write("wordsStatus",""); $("findWords").disabled = !info?.online; }
+};
 function presentPublic(data) {
   const target = $("evidence");
   target.replaceChildren();
   const count = data.compared;
   write("progress", count + " reference images compared · " + data.requested +
     " records returned · Page " + data.page + (data.cached ? " · In memory" : ""));
-  const exact = data.results.some(r => r.exact);
+  const copies = data.results.filter(r => r.exact);
   const message = row(target, "outcome");
-  message.append(make("strong", exact ? "Same normalized image found" : "No exact image found"),
-    make("p",exact ? "The same image can be copied. Review the original source before drawing conclusions." :
-      "A similar shape can belong to someone else. These are the closest images in this limited collection."));
-  if (count) message.append(make("small","Links belong to the public records. They do not establish who signed your document."));
-  for (const r of data.results) {
+  if (!copies.length) {
+    message.append(make("strong", "No matching image in this sample"),
+      make("p", data.targeted
+        ? (count ? "A public reference exists for this handle, but its normalized pixels differ. That can happen with a fresh signature." :
+          "No signature was returned for that exact handle on Wikidata. The account may still exist.")
+        : "No exact normalized copy among the references checked so far. Similar-looking records are hidden to avoid false attribution."));
+    message.append(make("small","If you can see lettering, try Read lettering locally above. The reference search checks image copies only."));
+  } else {
+    message.append(make("strong","Same normalized image found"),
+      make("p","These links describe the public copies. Anyone could have copied the image."));
+  }
+  for (const r of copies) {
     const card = row(target, "publiccard");
     const art = row(card,"publicart");
     preview(art, r.preview);
@@ -926,12 +1042,14 @@ function presentPublic(data) {
     info.append(make("small", (r.exact ? "Identical normalized pixels" : "Visual comparison") +
        " · Cosine " + r.score.toFixed(4)));
     const details = make("details","");
+    info.append(make("h3",r.title),make("small","Links listed by Wikidata · account ownership unverified"));
+    profiles(info,r);
     details.open = r.exact;
-    details.append(make("summary","Review public record · " + r.qid), make("h3",r.title));
+    details.append(make("summary","Sources and citation · " + r.qid));
     const anchors = row(details,"row links");
     external(anchors,"Wikidata",r.source);
     external(anchors,"Original file & license",r.file);
-    profiles(details,r);
+
     if (state.groups.length) {
       const actions = row(details,"row cite");
       const pick = make("select","");
@@ -955,8 +1073,31 @@ function presentPublic(data) {
   $("moreBar").hidden = false;
   $("nextBatch").hidden = !data.more;
 }
+$("lookupAccount").onclick = async () => {
+  const account = $("handle").value.trim();
+  const mode = $("service").value;
+  if (!scan || !info?.online) return write("progress","Start online and compare your crop first.");
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(account))
+    return write("progress","Enter a public handle, without a URL.");
+  if (!confirm("Send the " + $("service").selectedOptions[0].text + " handle “" + account + "” to Wikidata? Your image stays here.")) return;
+  clearPublic();
+  const run = publicRun;
+  $("lookupAccount").disabled = true;
+  write("progress","Checking Wikidata for this handle…");
+  try {
+    const result = await api("discover",{mode,account,index:0,candidate:scan.id,approved:true,share_handle:true});
+    if (run === publicRun) presentPublic(result);
+  } catch (e) {
+    if (run === publicRun) write("progress","Account search interrupted. " + e.message);
+  } finally {
+    $("lookupAccount").disabled = false;
+  }
+};
+$("handle").oninput = $("service").onchange = clearPublic;
 async function findPublic(index, batch = false) {
   if (!scan || !$("onlineOK").checked) throw Error("Compare a crop and approve the collection request first.");
+  $("evidence").replaceChildren();
+  $("moreBar").hidden = true;
   const run = ++publicRun;
   const id = scan.id;
   stopBatch = false;

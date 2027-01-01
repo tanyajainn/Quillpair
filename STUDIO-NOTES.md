@@ -36,3 +36,22 @@ Repeated queries share writers and images. These percentages were tuned on valid
 Inspect training/import_mendeley_v2.py for the expected local archive and labels. Use only data you have permission to process. Run training.train_v2 as a module and record the checkpoint hash. Historical experiments in quillpair/evaluation use specific run directories. Adjust those paths for a reproduction. The current feature definition is in quillpair/studio/spatial.py.
 
 For an untouched test split follow [the final evaluation instructions](START-HERE.md). Record the run once and retain the aggregate report outside Git. No held-out performance claim is made here.
+
+## Adaptive cleanup
+
+Studio uses a preliminary Otsu mask to estimate whether a 3 × 3 neighborhood fits inside the ink. A connected narrow segment of at least eight pixels can veto filtering. The actual image stays unchanged during this check. A median filter runs only with enough isolated outliers. The thresholds are experimental. A thin line or a mixed-width signature can preserve background noise too.
+
+A saved normalized fingerprint takes priority when the original processing matches a vault entry. Existing vaults, weights and stored vectors are left intact. Imported training masks and historical validation numbers stay frozen. If a newly filtered image differs from a stored one, inspect the preview before linking.
+
+Run `python -B -m unittest discover -s tests -p test_cleanup.py` for regression checks. A separate development run used the fixture from tests/test_cleanup.py, 50 seeds from 0 through 49 per stroke width and 2.5% black plus 2.5% white impulse assignments.
+
+| Width | Filtered out of 50 | Mean original ink retained | Mean pixel error reduction |
+| --- | ---: | ---: | ---: |
+| 1 px | 0 | 97.67% | 0% |
+| 2 px | 0 | 97.46% | 0% |
+| 3 px | 0 | 97.47% | 0% |
+| 4 px | 45 | 97.98% | 87.04% |
+| 5 px | 50 | 98.31% | 96.67% |
+| 7 px | 50 | 98.87% | 96.63% |
+
+Ink retention includes damage caused by the injected noise itself. These measurements describe one synthetic stroke pattern. They do not measure recognition accuracy or web coverage.

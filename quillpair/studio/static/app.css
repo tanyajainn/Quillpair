@@ -500,3 +500,5 @@ a {
 #networkHint code {overflow-wrap:anywhere}
 #verdict .social {margin:10px 0}
 #editor {max-height:90vh;overflow:auto}
+
+#directPreview {display:block;max-width:100%;max-height:48vh;object-fit:contain;margin:1em auto}

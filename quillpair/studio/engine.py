@@ -1,5 +1,6 @@
 """Feature extraction and conservative, reversible local learning."""
 
+from quillpair.preprocessing.denoise import adaptive_denoise
 from .spatial import binding, embed
 import base64
 import hashlib
@@ -43,6 +44,7 @@ def unit(row):
 
 class Encoder:
     def __init__(self, checkpoint=None):
+        self.synthetic = False
         self.model = None
         self.name = "Shape baseline"
         self.version = "shape-v1"
@@ -58,7 +60,28 @@ class Encoder:
             if data["embedding_dim"] != 128 or data["epoch"] != 7:
                 raise ValueError("Expected the V2 epoch 7 checkpoint with 128 global features.")
             self.version = binding(hashlib.sha256(path.read_bytes()).hexdigest())
-            self.name = f"V3.0 · 4×8 spatial CNN / epoch {int(data['epoch'])}"
+            self.name = f"V3.4 · 4×8 spatial CNN / epoch {int(data['epoch'])}"
+
+    @classmethod
+    def demo(cls):
+        """Read fixed synthetic weights without loading a pickle or a private checkpoint."""
+        import torch
+        from quillpair.models.siamese import SiameseNetwork
+
+        raw = Path(__file__).with_name("synthetic.npz").read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        if digest != "f6a58c93b49f7dc4e5c6364409827eeac4ebdf278d206fa0ff90c58a63a3921d":
+            raise ValueError("Unexpected demo model. Restore synthetic.npz from the release.")
+        engine = cls()
+        engine.synthetic = True
+        engine.name = "Synthetic CNN · demo only"
+        engine.version = binding("synthetic-" + digest)
+        engine.model = SiameseNetwork(128)
+        with np.load(io.BytesIO(raw), allow_pickle=False) as archive:
+            state = {key: torch.from_numpy(archive[key]) for key in archive.files}
+        engine.model.load_state_dict(state, strict=True)
+        engine.model.eval()
+        return engine
 
     def vector(self, pixels):
         if self.model is not None:
@@ -78,9 +101,31 @@ class Encoder:
         return unit(v).tolist()
 
     def extract(self, raw):
+        return self.scan(raw)[0]
+
+    def scan(self, raw, existing=()):
         gray = np.asarray(read_image(raw).convert("L"))
         if min(gray.shape) < 31 or np.ptp(gray) < 18:
             raise ValueError("Choose a larger crop with visible dark strokes.")
+        filtered, decision = adaptive_denoise(gray)
+        # Vault records from before adaptive cleanup may use the unfiltered mask.
+        if decision == "median3" and existing:
+            try:
+                old = self.normalize(gray)
+            except ValueError:
+                pass
+            else:
+                if hashlib.sha256(old.tobytes()).hexdigest() in existing:
+                    filtered, decision = gray, "legacy"
+        pixels = self.normalize(filtered)
+        return dict(
+            preview=pack(255 - pixels),
+            vector=self.vector(pixels),
+            fingerprint=hashlib.sha256(pixels.tobytes()).hexdigest(),
+        ), decision
+
+    @staticmethod
+    def normalize(gray):
         binary = threshold_image(gray, method="adaptive")
         coverage = np.mean(binary > 0)
         if coverage < 0.001 or coverage > 0.42:
@@ -88,12 +133,7 @@ class Encoder:
         cropped = crop_signature(binary)
         if min(cropped.shape) < 18:
             raise ValueError("Too little ink. Choose a larger sample.")
-        pixels = normalize_signature(cropped)
-        return dict(
-            preview=pack(255 - pixels),
-            vector=self.vector(pixels),
-            fingerprint=hashlib.sha256(pixels.tobytes()).hexdigest(),
-        )
+        return normalize_signature(cropped)
 
 
 def learn(groups, enabled=True):

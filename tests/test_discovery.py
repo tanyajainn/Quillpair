@@ -32,6 +32,26 @@ class Discovery(unittest.TestCase):
     def post(self,action,**d):
         return self.client.post("/api/"+action,json=d,headers={"Origin":"http://localhost","X-QuillPair":"key"})
 
+    @patch("quillpair.studio.discovery.fetch")
+    def test_targeted_lookup(self, fetch):
+        fetch.return_value = b'{"results":{"bindings":[]}}'
+        payload = dict(mode="my_linkedin",account="demo-user",share_handle=True)
+        for changes in (dict(share_handle=False),dict(account='x" } UNION {'),dict(index=1),
+                        dict(approved=False),dict(account=[]),dict(candidate="old")):
+            self.assertEqual(self.call(**{**payload,**changes}).status_code,400)
+        fetch.assert_not_called()
+        result = self.call(**payload).json
+        self.assertTrue(result["targeted"])
+        self.assertFalse(result["more"])
+        self.assertEqual(result["results"],[])
+        query = fetch.call_args.args[1]["query"]
+        self.assertIn('wdt:P6634 "demo-user"',query)
+        self.assertNotIn(self.id,query)
+        self.assertNotIn(MARKS[0]["png"],query)
+        self.call(**{**payload,"account":"next-user","mode":"my_github"})
+        self.assertIn('wdt:P2037 "next-user"',fetch.call_args.args[1]["query"])
+        self.assertEqual(fetch.call_count,2)
+
     def call(self,**overrides):
         return self.post("discover",**{**self.payload,**overrides})
 
@@ -117,3 +137,19 @@ class Discovery(unittest.TestCase):
         res=self.call().json
         self.assertFalse(res["more"])
         self.assertEqual(res["results"],[])
+
+class RecordCoverage(unittest.TestCase):
+    def test_linkedin_only(self):
+        query = web.query_for("linkedin", 1)
+        self.assertIn("?person wdt:P6634 ?account", query)
+        self.assertIn("OFFSET 12", query)
+        with self.assertRaises(ValueError):
+            web.query_for("linkedin", 10)
+
+    def test_all_public_records_and_duplicate(self):
+        refs = [dict(qid=f"Q{i}",title="Example",source="",file="",profiles={},
+                     preview="",vector=[1.0],fingerprint=str(i)) for i in range(1,13)]
+        results = web.rank(refs+[refs[0]],refs[-1])
+        self.assertEqual(len(results),12)
+        self.assertEqual(results[0]["qid"],"Q12")
+        self.assertNotIn("vector",results[0])
